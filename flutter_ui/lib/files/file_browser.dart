@@ -50,7 +50,8 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   Future<void>? _connecting;
   List<SftpName> _entries = [];
   String _path = '', _status = deviceStrings.loggingInForFileTransfer;
-  bool _editingAddress = false;
+  bool _editingAddress = false, _searching = false;
+  bool get _opening => _connecting != null;
   String? _error;
   bool _loading = true, _leaving = false;
   int _request = 0, _historyIndex = -1, _connectGeneration = 0;
@@ -145,7 +146,10 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   }
 
   void _editAddress() {
-    setState(() => _editingAddress = true);
+    setState(() {
+      _editingAddress = true;
+      _searching = false;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _addressFocus.requestFocus();
@@ -157,54 +161,79 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     });
   }
 
-  Future<void> _connect() {
+  Future<void> _connect({bool reuseTransport = false}) {
     final pending = _connecting;
     if (pending != null) return pending;
     final generation = ++_connectGeneration;
-    return _connecting = _openConnection(generation).whenComplete(() {
-      if (generation == _connectGeneration) {
-        _connecting = null;
-        _changed();
-      }
-    });
+    return _connecting = _openConnection(generation, reuseTransport)
+        .whenComplete(() {
+          if (generation == _connectGeneration) {
+            _connecting = null;
+            _changed();
+          }
+        });
   }
 
-  Future<void> _openConnection(int generation) async {
+  Future<void> _openConnection(int generation, bool reuseTransport) async {
     final contextStrings = deviceStrings;
     final previous = _connection;
     ++_request;
+    _queue.suspended = true;
     setState(() {
-      _connection = null;
       _files = null;
       _leaving = false;
       _loading = true;
       _error = null;
       _status = '';
     });
+    bool current() => mounted && !_leaving && generation == _connectGeneration;
     try {
-      await previous?.dispose();
-      if (!mounted || generation != _connectGeneration) return;
-      final connection = await widget.engine.createFileConnection(
-        widget.host['id'] as int,
-        onChanged: _changed,
-      );
-      if (!mounted || generation != _connectGeneration) {
-        await connection.dispose();
-        return;
+      SftpClient? files;
+      if (reuseTransport && previous != null && previous.connected) {
+        try {
+          files = await previous.openSftp().timeout(
+            const Duration(seconds: 30),
+          );
+        } catch (_) {
+          // The transport may close before the session reports disconnection.
+        }
       }
-      _connection = connection;
-      await connection.connect();
-      if (!mounted || generation != _connectGeneration) return;
-      if (!connection.connected) {
-        throw StateError(
-          row(connection.record['progress'])['message'] as String? ??
-              contextStrings.couldNotLogInForFileTransfer,
+      if (files == null && current()) {
+        _connection = null;
+        await previous?.dispose();
+        if (!current()) return;
+        final connection = await widget.engine.createFileConnection(
+          widget.host['id'] as int,
+          onChanged: _connectionChanged,
+        );
+        if (!current()) {
+          await connection.dispose();
+          return;
+        }
+        _connection = connection;
+        await connection.connect();
+        if (!current()) return;
+        if (!connection.connected) {
+          throw StateError(
+            row(connection.record['progress'])['message'] as String? ??
+                contextStrings.couldNotLogInForFileTransfer,
+          );
+        }
+        files = await connection.openSftp().timeout(
+          const Duration(seconds: 30),
         );
       }
-      final files = await connection.openSftp();
-      if (!mounted || generation != _connectGeneration) return;
-      _files = files;
+      if (!current() || files == null) {
+        await files?.close();
+        return;
+      }
+      final opened = files;
+      _files = opened;
+      unawaited(opened.done.then((_) => _lostListing(opened)));
       await _navigate(_path.isEmpty ? '.' : _path, restoring: true);
+      if (current() && identical(_files, opened) && _connected) {
+        _queue.suspended = false;
+      }
     } catch (error) {
       if (mounted && generation == _connectGeneration) {
         setState(() {
@@ -212,6 +241,30 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
           _loading = false;
         });
       }
+    }
+  }
+
+  void _connectionChanged() {
+    if (!mounted || _leaving) return;
+    final files = _files;
+    if (files != null && _connection?.connected != true) {
+      _lostListing(files);
+    } else {
+      _changed();
+    }
+  }
+
+  void _lostListing(SftpClient files) {
+    if (!mounted || _leaving || !identical(_files, files)) return;
+    ++_request;
+    _queue.suspended = true;
+    setState(() {
+      _files = null;
+      _loading = false;
+      _error = context.l10n.serverConnectionLost;
+    });
+    if (!_opening && _path.isNotEmpty) {
+      unawaited(_connect(reuseTransport: true));
     }
   }
 
@@ -276,7 +329,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
         });
       }
     } finally {
-      if (mounted && request == _request && !quiet) {
+      if (mounted && request == _request && _loading) {
         setState(() => _loading = false);
       }
     }
@@ -644,6 +697,18 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     }, paths: paths.toSet());
   }
 
+  void _notice(String message, {SnackBarAction? action}) {
+    if (!mounted) return;
+    if (tildePointer(context)) {
+      setState(() => _status = message);
+      return;
+    }
+    setState(() => _status = '');
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), action: action));
+  }
+
   Future<void> _runOperation(
     String status,
     Future<String> Function(SftpFileOperations, TransferControl, Set<String>)
@@ -669,19 +734,23 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
           job.control,
           job.completedPaths,
         );
-        if (mounted) _status = result;
+        _notice(result);
       } on TransferCancelled {
         if (mounted) {
-          _status = contextStrings.operationCancelled(
-            (partialResult?.call() ?? '').toString(),
+          _notice(
+            contextStrings.operationCancelled(
+              (partialResult?.call() ?? '').toString(),
+            ),
           );
         }
         rethrow;
       } catch (error) {
         if (mounted) {
           _error = '$error';
-          _status = contextStrings.couldNotCompleteOperation2(
-            (partialResult?.call() ?? '').toString(),
+          _notice(
+            contextStrings.couldNotCompleteOperation2(
+              (partialResult?.call() ?? '').toString(),
+            ),
           );
         }
         rethrow;
@@ -722,8 +791,8 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       );
     }
     if (mounted) {
-      setState(
-        () => _status = contextStrings.itemsPasteInTheDestinationFolder(
+      _notice(
+        contextStrings.itemsPasteInTheDestinationFolder(
           (entries.length).toString(),
           (cut ? contextStrings.cut : contextStrings.copy2).toString(),
         ),
@@ -754,7 +823,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     if (paths != null && paths.isNotEmpty) {
       await _uploadPaths(paths, directory);
     } else if (mounted) {
-      setState(() => _status = contextStrings.noFilesToPaste);
+      _notice(contextStrings.noFilesToPaste);
     }
   }
 
@@ -923,7 +992,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     Map<String, String> names = const {},
   }) async {
     final contextStrings = context.l10n;
-    if (!_connected) return;
+    if (!mounted || _leaving) return;
     for (final path in paths) {
       final destination = remoteChild(target, names[path] ?? fileName(path));
       List<TreeEntry>? plan;
@@ -987,6 +1056,21 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     if (folder != null) await _uploadPaths([folder], target);
   }
 
+  void _downloadComplete(String filename, FileJob job) {
+    if (!mounted || _leaving || tildePointer(context)) return;
+    final strings = context.l10n;
+    final reveal = job.reveal;
+    _notice(
+      '$filename · ${strings.download} · ${strings.completed2}',
+      action: reveal == null
+          ? null
+          : SnackBarAction(
+              label: strings.openFolder,
+              onPressed: () => _guard(reveal),
+            ),
+    );
+  }
+
   Future<void> _downloadMany(List<SftpName> entries) async {
     final contextStrings = context.l10n;
     if (entries.isEmpty) return;
@@ -1021,6 +1105,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
               'save': true,
             });
             _staged.remove(staged);
+            _downloadComplete(entry.filename, job);
           },
           paths: {source},
         );
@@ -1058,6 +1143,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
               resolve: _conflicts(job, upload: false),
               changed: _progress,
             );
+            _downloadComplete(entry.filename, job);
           },
           paths: {source},
           reveal: _platform?.revealFolder == null
@@ -1210,6 +1296,97 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       label: Text(context.l10n.newFolder),
     ),
   ];
+
+  void _search() {
+    setState(() {
+      _searching = true;
+      _editingAddress = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _searching) _filterFocus.requestFocus();
+    });
+  }
+
+  List<Widget> _mobileActions(FileBrowserListing listing) {
+    final strings = context.l10n;
+    final selected = _selected.isNotEmpty;
+    PopupMenuItem<VoidCallback> item(String label, VoidCallback? action) =>
+        PopupMenuItem(
+          value: action,
+          enabled: action != null,
+          child: Text(label),
+        );
+    return [
+      IconButton(
+        tooltip: selected ? strings.download : strings.upload,
+        icon: Icon(selected ? Icons.download_outlined : Icons.upload_outlined),
+        onPressed: !_connected
+            ? null
+            : selected
+            ? () => _guard(() => _downloadMany(_selected))
+            : _pickUpload,
+      ),
+      if (!selected)
+        IconButton(
+          tooltip: strings.findInCurrentFolder,
+          icon: const Icon(Icons.search),
+          onPressed: _search,
+        ),
+      PopupMenuButton<VoidCallback>(
+        tooltip: strings.menu2,
+        onSelected: (action) => action(),
+        itemBuilder: (_) => selected
+            ? [
+                item(
+                  strings.copy2,
+                  listing.onCopy == null
+                      ? null
+                      : () => listing.onCopy!(_selected),
+                ),
+                item(
+                  strings.move2,
+                  !_enabled || _selected.any(_locked)
+                      ? null
+                      : () => _guard(() => _moveMany(_selected)),
+                ),
+                item(
+                  strings.delete,
+                  !_enabled || _selected.any(_locked)
+                      ? null
+                      : () => _guard(() => _deleteMany(_selected)),
+                ),
+              ]
+            : [
+                item(strings.paste, listing.onPaste),
+                item(
+                  strings.newFile,
+                  !_enabled ? null : () => _guard(_newFile),
+                ),
+                item(strings.newFolder, listing.onNewFolder),
+                if (_platform?.chooseDirectory != null)
+                  item(
+                    strings.uploadFolder,
+                    _connected ? () => _guard(_uploadFolder) : null,
+                  ),
+                item(
+                  strings.view,
+                  () => _listingKey.currentState?.showViewMenu(context),
+                ),
+                item(
+                  strings.location,
+                  () => _listingKey.currentState?.showLocations(),
+                ),
+                item(strings.remoteFolderPath, _editAddress),
+                item(strings.back, listing.onBack),
+                item(strings.forward, listing.onForward),
+                item(
+                  strings.transferQueue,
+                  () => FileQueuePanel.show(context, _queue, _retryJob),
+                ),
+              ],
+      ),
+    ];
+  }
 
   Future<void> _cancelConnection() async {
     ++_connectGeneration;
@@ -1402,9 +1579,11 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     final colors = Theme.of(context).colorScheme;
     final listing = FileBrowserListing(
       key: _listingKey,
-      searchController: pointer ? _filter : null,
-      searchFocus: pointer ? _filterFocus : null,
-      showToolbar: !pointer && _selected.isEmpty,
+      searchController: _filter,
+      searchFocus: _filterFocus,
+      onSearch: pointer ? null : _search,
+      compactNavigation: !pointer,
+      showToolbar: false,
       showSelectionToolbar: false,
       onSelectionChanged: (entries) {
         if (mounted) setState(() => _selected = entries);
@@ -1444,14 +1623,14 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                 _uploadPaths(paths, remoteChild(directory, entry.filename))
           : null,
       locations: locations,
-      onBack: _historyIndex > 0
+      onBack: _connected && _historyIndex > 0
           ? () => _navigate(
               _history[_historyIndex - 1],
               record: false,
               historyIndex: _historyIndex - 1,
             )
           : null,
-      onForward: _historyIndex + 1 < _history.length
+      onForward: _connected && _historyIndex + 1 < _history.length
           ? () => _navigate(
               _history[_historyIndex + 1],
               record: false,
@@ -1469,9 +1648,10 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
         if (!didPop) unawaited(_cancelAndLeave());
       },
       child: Scaffold(
-        appBar: widget.embedded
+        appBar: widget.embedded && pointer
             ? null
             : AppBar(
+                automaticallyImplyLeading: !widget.embedded,
                 leading: !pointer && _selected.isNotEmpty
                     ? IconButton(
                         tooltip: context.l10n.clearSelection,
@@ -1482,60 +1662,51 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                     : null,
                 title: Text(
                   !pointer && _selected.isNotEmpty
-                      ? context.l10n.selected((_selected.length).toString())
+                      ? context.l10n.selected(_selected.length.toString())
                       : context.l10n.fileTransfer2(
-                          (widget.host['nickname']).toString(),
+                          widget.host['nickname'].toString(),
                         ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
+                actions: pointer ? null : _mobileActions(listing),
               ),
-        bottomNavigationBar: !pointer && _selected.isNotEmpty
-            ? SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: _selectionActions(),
-                  ),
-                ),
-              )
-            : null,
         body: SafeArea(
           top: false,
           child: Column(
             children: [
               Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: pointer ? 12 : 16,
-                  vertical: 8,
+                  horizontal: pointer ? 12 : 4,
+                  vertical: pointer ? 8 : 0,
                 ),
                 child: Row(
                   children: [
-                    IconButton(
-                      tooltip: context.l10n.back,
-                      onPressed: _connected && _historyIndex > 0
-                          ? () => _navigate(
-                              _history[_historyIndex - 1],
-                              record: false,
-                              historyIndex: _historyIndex - 1,
-                            )
-                          : null,
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    IconButton(
-                      tooltip: context.l10n.forward,
-                      onPressed:
-                          _connected && _historyIndex + 1 < _history.length
-                          ? () => _navigate(
-                              _history[_historyIndex + 1],
-                              record: false,
-                              historyIndex: _historyIndex + 1,
-                            )
-                          : null,
-                      icon: const Icon(Icons.arrow_forward),
-                    ),
+                    if (pointer)
+                      IconButton(
+                        tooltip: context.l10n.back,
+                        onPressed: _connected && _historyIndex > 0
+                            ? () => _navigate(
+                                _history[_historyIndex - 1],
+                                record: false,
+                                historyIndex: _historyIndex - 1,
+                              )
+                            : null,
+                        icon: const Icon(Icons.arrow_back),
+                      ),
+                    if (pointer)
+                      IconButton(
+                        tooltip: context.l10n.forward,
+                        onPressed:
+                            _connected && _historyIndex + 1 < _history.length
+                            ? () => _navigate(
+                                _history[_historyIndex + 1],
+                                record: false,
+                                historyIndex: _historyIndex + 1,
+                              )
+                            : null,
+                        icon: const Icon(Icons.arrow_forward),
+                      ),
                     IconButton(
                       tooltip: context.l10n.parentFolder,
                       onPressed: _connected && _path != '/'
@@ -1544,177 +1715,214 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                       icon: const Icon(Icons.arrow_upward),
                     ),
                     Expanded(
-                      child: Material(
-                        key: const ValueKey('file-path-field'),
-                        color: windows && !_editingAddress
-                            ? colors.surfaceContainerHigh
-                            : Colors.transparent,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          side: windows || _editingAddress
-                              ? BorderSide.none
-                              : BorderSide(color: colors.outlineVariant),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: _editingAddress
-                                  ? CallbackShortcuts(
-                                      bindings: {
-                                        const SingleActivator(
-                                          LogicalKeyboardKey.escape,
-                                        ): () => setState(
-                                          () => _editingAddress = false,
-                                        ),
-                                      },
-                                      child: TextField(
-                                        controller: _address,
-                                        focusNode: _addressFocus,
-                                        onSubmitted: (path) {
-                                          setState(
-                                            () => _editingAddress = false,
-                                          );
-                                          _navigate(path);
-                                        },
-                                        onTapOutside: (_) => setState(
-                                          () => _editingAddress = false,
-                                        ),
-                                        style: const TextStyle(
-                                          fontFamily: tildeMono,
-                                          fontFamilyFallback: tildeMonoFallback,
-                                        ),
-                                        decoration: tildeToolbarInput(
-                                          context,
-                                          InputDecoration(
-                                            isDense: true,
-                                            hintText:
-                                                context.l10n.remoteFolderPath,
-                                          ),
-                                        ),
-                                      ),
-                                    )
-                                  : InkWell(
-                                      onTap: _editAddress,
-                                      hoverColor: windows
-                                          ? colors.surfaceContainerHighest
-                                          : null,
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: SizedBox(
-                                        height: tildePointer(context) ? 36 : 44,
-                                        child: SingleChildScrollView(
-                                          scrollDirection: Axis.horizontal,
-                                          child: Row(
-                                            children: [
-                                              TextButton(
-                                                style: TextButton.styleFrom(
-                                                  minimumSize: Size(
-                                                    0,
-                                                    pointer ? 36 : 44,
-                                                  ),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 4,
-                                                      ),
-                                                ),
-                                                onPressed: () => _navigate('/'),
-                                                child: const Text('/'),
-                                              ),
-                                              for (
-                                                var index = 0;
-                                                index <
-                                                    _path
-                                                        .split('/')
-                                                        .where(
-                                                          (part) =>
-                                                              part.isNotEmpty,
-                                                        )
-                                                        .length;
-                                                index++
-                                              )
-                                                TextButton(
-                                                  style: TextButton.styleFrom(
-                                                    minimumSize: Size(
-                                                      0,
-                                                      pointer ? 36 : 44,
-                                                    ),
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 4,
-                                                        ),
-                                                  ),
-                                                  onPressed: () => _navigate(
-                                                    '/${_path.split('/').where((part) => part.isNotEmpty).take(index + 1).join('/')}',
-                                                  ),
-                                                  child: Text(
-                                                    '${_path.split('/').where((part) => part.isNotEmpty).elementAt(index)} /',
-                                                  ),
-                                                ),
-                                              const SizedBox(width: 32),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                            if (pointer) ...[
-                              IconButton(
-                                tooltip: context.l10n.bookmarkCurrentFolder,
-                                icon: Icon(
-                                  _favorites.contains(_path)
-                                      ? Icons.star
-                                      : Icons.star_border,
+                      child:
+                          !pointer &&
+                              !_editingAddress &&
+                              (_searching || _filter.text.isNotEmpty)
+                          ? TextField(
+                              controller: _filter,
+                              focusNode: _filterFocus,
+                              onChanged: (_) =>
+                                  _listingKey.currentState?.filterChanged(),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: context.l10n.findInCurrentFolder,
+                                suffixIcon: IconButton(
+                                  tooltip: context.l10n.clearSearch,
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () {
+                                    _filter.clear();
+                                    _listingKey.currentState?.filterChanged();
+                                    setState(() => _searching = false);
+                                  },
                                 ),
-                                onPressed: () {
-                                  setState(
-                                    () => _favorites.contains(_path)
-                                        ? _favorites.remove(_path)
-                                        : _favorites.add(_path),
-                                  );
-                                  _saveLocations();
-                                },
                               ),
-                              PopupMenuButton<String>(
-                                tooltip:
-                                    context.l10n.bookmarksAndRecentLocations,
-                                icon: const Icon(Icons.history),
-                                onSelected: _connected
-                                    ? (path) => _navigate(path)
-                                    : null,
-                                itemBuilder: (_) => [
-                                  if (_favorites.isNotEmpty)
-                                    PopupMenuItem<String>(
-                                      enabled: false,
-                                      child: Text(context.l10n.favorites),
-                                    ),
-                                  for (final path in _favorites)
-                                    PopupMenuItem(
-                                      value: path,
-                                      child: Text(
-                                        path,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                            )
+                          : Material(
+                              key: const ValueKey('file-path-field'),
+                              color: windows && !_editingAddress
+                                  ? colors.surfaceContainerHigh
+                                  : Colors.transparent,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                side: windows || _editingAddress
+                                    ? BorderSide.none
+                                    : BorderSide(color: colors.outlineVariant),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: _editingAddress
+                                        ? CallbackShortcuts(
+                                            bindings: {
+                                              const SingleActivator(
+                                                LogicalKeyboardKey.escape,
+                                              ): () => setState(
+                                                () => _editingAddress = false,
+                                              ),
+                                            },
+                                            child: TextField(
+                                              controller: _address,
+                                              focusNode: _addressFocus,
+                                              onSubmitted: (path) {
+                                                setState(
+                                                  () => _editingAddress = false,
+                                                );
+                                                _navigate(path);
+                                              },
+                                              onTapOutside: (_) => setState(
+                                                () => _editingAddress = false,
+                                              ),
+                                              style: const TextStyle(
+                                                fontFamily: tildeMono,
+                                                fontFamilyFallback:
+                                                    tildeMonoFallback,
+                                              ),
+                                              decoration: tildeToolbarInput(
+                                                context,
+                                                InputDecoration(
+                                                  isDense: true,
+                                                  hintText: context
+                                                      .l10n
+                                                      .remoteFolderPath,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : InkWell(
+                                            onTap: _editAddress,
+                                            hoverColor: windows
+                                                ? colors.surfaceContainerHighest
+                                                : null,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            child: SizedBox(
+                                              height: tildePointer(context)
+                                                  ? 36
+                                                  : 44,
+                                              child: SingleChildScrollView(
+                                                scrollDirection:
+                                                    Axis.horizontal,
+                                                reverse: !pointer,
+                                                child: Row(
+                                                  children: [
+                                                    TextButton(
+                                                      style: TextButton.styleFrom(
+                                                        minimumSize: Size(
+                                                          0,
+                                                          pointer ? 36 : 44,
+                                                        ),
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 4,
+                                                            ),
+                                                      ),
+                                                      onPressed: () =>
+                                                          _navigate('/'),
+                                                      child: const Text('/'),
+                                                    ),
+                                                    for (
+                                                      var index = 0;
+                                                      index <
+                                                          _path
+                                                              .split('/')
+                                                              .where(
+                                                                (part) => part
+                                                                    .isNotEmpty,
+                                                              )
+                                                              .length;
+                                                      index++
+                                                    )
+                                                      TextButton(
+                                                        style: TextButton.styleFrom(
+                                                          minimumSize: Size(
+                                                            0,
+                                                            pointer ? 36 : 44,
+                                                          ),
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 4,
+                                                              ),
+                                                        ),
+                                                        onPressed: () => _navigate(
+                                                          '/${_path.split('/').where((part) => part.isNotEmpty).take(index + 1).join('/')}',
+                                                        ),
+                                                        child: Text(
+                                                          '${_path.split('/').where((part) => part.isNotEmpty).elementAt(index)} /',
+                                                        ),
+                                                      ),
+                                                    if (pointer)
+                                                      const SizedBox(width: 32),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                  if (pointer) ...[
+                                    IconButton(
+                                      tooltip:
+                                          context.l10n.bookmarkCurrentFolder,
+                                      icon: Icon(
+                                        _favorites.contains(_path)
+                                            ? Icons.star
+                                            : Icons.star_border,
                                       ),
+                                      onPressed: () {
+                                        setState(
+                                          () => _favorites.contains(_path)
+                                              ? _favorites.remove(_path)
+                                              : _favorites.add(_path),
+                                        );
+                                        _saveLocations();
+                                      },
                                     ),
-                                  if (_recent.isNotEmpty)
-                                    PopupMenuItem<String>(
-                                      enabled: false,
-                                      child: Text(context.l10n.recentLocations),
+                                    PopupMenuButton<String>(
+                                      tooltip: context
+                                          .l10n
+                                          .bookmarksAndRecentLocations,
+                                      icon: const Icon(Icons.history),
+                                      onSelected: _connected
+                                          ? (path) => _navigate(path)
+                                          : null,
+                                      itemBuilder: (_) => [
+                                        if (_favorites.isNotEmpty)
+                                          PopupMenuItem<String>(
+                                            enabled: false,
+                                            child: Text(context.l10n.favorites),
+                                          ),
+                                        for (final path in _favorites)
+                                          PopupMenuItem(
+                                            value: path,
+                                            child: Text(
+                                              path,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        if (_recent.isNotEmpty)
+                                          PopupMenuItem<String>(
+                                            enabled: false,
+                                            child: Text(
+                                              context.l10n.recentLocations,
+                                            ),
+                                          ),
+                                        for (final path in _recent)
+                                          PopupMenuItem(
+                                            value: path,
+                                            child: Text(
+                                              path,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                  for (final path in _recent)
-                                    PopupMenuItem(
-                                      value: path,
-                                      child: Text(
-                                        path,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
+                                  ],
                                 ],
                               ),
-                            ],
-                          ],
-                        ),
-                      ),
+                            ),
                     ),
                     IconButton(
                       tooltip: _connected
@@ -1799,21 +2007,6 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                       ),
                     ),
                   ),
-                )
-              else if (_selected.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: _normalActions(),
-                    ),
-                  ),
                 ),
               if (_loading || _operationControl != null)
                 const LinearProgressIndicator(),
@@ -1855,7 +2048,38 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                     listing,
               ),
               FileQueuePanel(queue: _queue, onRetry: _retryJob),
-              if (_error != null)
+              if (!_connected && !_opening)
+                ListTile(
+                  dense: true,
+                  title: Text(context.l10n.serverConnectionLost),
+                  trailing: TextButton(
+                    onPressed: _connect,
+                    child: Text(context.l10n.reconnect),
+                  ),
+                  onTap: _error == null
+                      ? null
+                      : () => showErrorDetails(context, _error!),
+                ),
+              if (_error != null && _connected && !pointer)
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    _error!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  leading: Icon(
+                    Icons.error_outline,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  onTap: () => showErrorDetails(context, _error!),
+                  trailing: IconButton(
+                    tooltip: context.l10n.close2,
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(() => _error = null),
+                  ),
+                ),
+              if (_error != null && _connected && pointer)
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 80),
                   child: SingleChildScrollView(
@@ -1870,7 +2094,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                     ),
                   ),
                 ),
-              if (_status.isNotEmpty)
+              if (pointer && _status.isNotEmpty)
                 SafeArea(
                   top: false,
                   child: Padding(

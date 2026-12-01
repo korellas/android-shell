@@ -13,7 +13,7 @@ plugins {
 
 appVersioning {
     tagFilter.set("v[0-9].*")
-    overrideVersionCode { _, _, _ -> 11100086 }
+    overrideVersionCode { _, _, _ -> 11100087 }
     overrideVersionName { _, _, _ -> "1.11.0" }
 }
 

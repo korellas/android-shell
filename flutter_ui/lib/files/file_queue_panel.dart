@@ -17,6 +17,20 @@ class FileQueuePanel extends StatefulWidget {
     required this.onRetry,
     this.fullPage = false,
   });
+  static Future<void> show(
+    BuildContext context,
+    FileJobQueue queue,
+    Future<void> Function(FileJob, BuildContext) retry,
+  ) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(
+      builder: (c) => Scaffold(
+        appBar: AppBar(title: Text(c.l10n.transferQueue)),
+        body: FileQueuePanel(queue: queue, fullPage: true, onRetry: retry),
+      ),
+    ),
+  );
+
   final FileJobQueue queue;
   final Future<void> Function(FileJob, BuildContext) onRetry;
   final bool fullPage;
@@ -49,6 +63,36 @@ class _FileQueuePanelState extends State<FileQueuePanel> {
           done = queue.jobs
               .where((job) => job.state == FileJobState.succeeded)
               .length;
+      if (!pointer && !widget.fullPage) {
+        if (active == null && pending == 0 && failed == 0) {
+          return const SizedBox.shrink();
+        }
+        final total = active?.control.total;
+        final name = active == null ? null : fileName(active.target);
+        final progress = active == null || total == null || total == 0
+            ? null
+            : (100 * active.control.bytes / total).clamp(0, 100).floor();
+        return ListTile(
+          dense: true,
+          leading: Icon(failed > 0 ? Icons.error_outline : Icons.sync),
+          title: Text(
+            active == null
+                ? failed > 0
+                      ? context.l10n.failed(failed.toString())
+                      : context.l10n.queued(pending.toString())
+                : progress == null
+                ? name!
+                : '$name · $progress%',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Tooltip(
+            message: context.l10n.expandTransferQueue,
+            child: const Icon(Icons.chevron_right),
+          ),
+          onTap: () => FileQueuePanel.show(context, queue, widget.onRetry),
+        );
+      }
       final parts = [
         if (active != null)
           context.l10n.active(

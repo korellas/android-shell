@@ -59,12 +59,15 @@ class FileBrowserListing extends StatefulWidget {
     this.isLocked,
     this.searchController,
     this.searchFocus,
+    this.compactNavigation = false,
+    this.onSearch,
     this.showToolbar = true,
     this.showSelectionToolbar = true,
   });
   final TextEditingController? searchController;
   final FocusNode? searchFocus;
-  final bool showToolbar, showSelectionToolbar;
+  final bool showToolbar, showSelectionToolbar, compactNavigation;
+  final VoidCallback? onSearch;
   final ValueChanged<List<SftpName>>? onSelectionChanged,
       onDeleteMany,
       onDownloadMany,
@@ -106,6 +109,8 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     _notify();
   }
 
+  final _scaffold = GlobalKey<ScaffoldState>();
+  void showLocations() => _scaffold.currentState?.openEndDrawer();
   void filterChanged() => _filterChanged();
   Future<void> showViewMenu(BuildContext anchor) => _viewMenu(anchor);
   final _scroll = ScrollController();
@@ -228,7 +233,11 @@ class FileBrowserListingState extends State<FileBrowserListing> {
       setState(() => _selected.addAll(_visible.map((entry) => entry.filename)));
       _notify();
     } else if (ctrl && key == LogicalKeyboardKey.keyF) {
-      _searchFocus.requestFocus();
+      if (widget.onSearch != null) {
+        widget.onSearch!();
+      } else {
+        _searchFocus.requestFocus();
+      }
     } else if (ctrl && key == LogicalKeyboardKey.keyL) {
       widget.onAddress?.call();
     } else if (ctrl && shift && key == LogicalKeyboardKey.keyN) {
@@ -383,12 +392,14 @@ class FileBrowserListingState extends State<FileBrowserListing> {
       _selected
         ..clear()
         ..addAll(view?.selected ?? {});
-      _search.text = view?.query ?? '';
       _focused = view?.selected.firstOrNull;
       _anchor = _focused;
       _editing = null;
+      final path = widget.path;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || widget.path != path) return;
+        final query = view?.query ?? '';
+        if (_search.text != query) setState(() => _search.text = query);
         if (_scroll.hasClients) {
           _scroll.jumpTo(
             (view?.offset ?? 0).clamp(0, _scroll.position.maxScrollExtent),
@@ -445,6 +456,15 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     return entries;
   }
 
+  String _countLabel(int visible) => context.l10n.items3(
+    visible.toString(),
+    visible == widget.entries.length
+        ? ''
+        : context.l10n.hiddenFiltered(
+            (widget.entries.length - visible).toString(),
+          ),
+  );
+
   Widget _controls(BuildContext context, {bool drawer = false}) => SafeArea(
     child: ListView(
       padding: const EdgeInsets.all(16),
@@ -470,6 +490,7 @@ class FileBrowserListingState extends State<FileBrowserListing> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(anchor.l10n.view, style: Theme.of(c).textTheme.titleLarge),
+              if (widget.compactNavigation) Text(_countLabel(_visible.length)),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(anchor.l10n.showHiddenFilesAndFolders),
@@ -1068,7 +1089,9 @@ class FileBrowserListingState extends State<FileBrowserListing> {
                       ),
                     ),
                   const Divider(height: 1),
-                  if (widget.path != '/' && widget.onUp != null)
+                  if (!widget.compactNavigation &&
+                      widget.path != '/' &&
+                      widget.onUp != null)
                     ListTile(
                       minTileHeight: desktop ? 36 : 56,
                       minVerticalPadding: desktop ? 0 : 4,
@@ -1271,6 +1294,14 @@ class FileBrowserListingState extends State<FileBrowserListing> {
                                     }
                                   },
                                   onLongPress: () {
+                                    if (!desktop) {
+                                      _select(
+                                        entry,
+                                        toggle: true,
+                                        range: false,
+                                      );
+                                      return;
+                                    }
                                     if (!_selected.contains(entry.filename)) {
                                       _select(
                                         entry,
@@ -1430,6 +1461,7 @@ class FileBrowserListingState extends State<FileBrowserListing> {
         },
       );
       return Scaffold(
+        key: _scaffold,
         endDrawer: wide
             ? null
             : Drawer(child: _controls(context, drawer: true)),
@@ -1439,28 +1471,20 @@ class FileBrowserListingState extends State<FileBrowserListing> {
               child: Column(
                 children: [
                   Expanded(child: list),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 6,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        context.l10n.items3(
-                          (entries.length).toString(),
-                          (entries.length != widget.entries.length
-                                  ? context.l10n.hiddenFiltered(
-                                      (widget.entries.length - entries.length)
-                                          .toString(),
-                                    )
-                                  : "")
-                              .toString(),
+                  if (!widget.compactNavigation)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _countLabel(entries.length),
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
