@@ -797,6 +797,13 @@ class _SettingsPageState extends State<SettingsPage> {
             ? 'sessions'
             : 'none';
         return [
+          if (!tildePointer(c))
+            group('', [
+              ListTile(
+                leading: const Icon(Icons.swipe),
+                title: Text(c.l10n.terminalSwipeHelp),
+              ),
+            ]),
           group(c.l10n.twoFingerHorizontalSwipe2, [
             tracked(
               'swipeSessions',
@@ -1033,17 +1040,22 @@ class _SettingsPageState extends State<SettingsPage> {
         ];
       case 'security':
         return [
-          group(c.l10n.lock, [
-            toggle(
-              c,
-              'authOnLaunch',
-              c.l10n.unlockWhenStartingTheApp,
-              enabled: p['canAuthenticate'] != false,
-              sub: p['canAuthenticate'] == false
-                  ? c.l10n.setUpAScreenLockFirst
-                  : c.l10n.fingerprintOrScreenLock,
-            ),
-          ]),
+          if (engine.state['supportsLaunchLock'] != false)
+            group(c.l10n.lock, [
+              toggle(
+                c,
+                'authOnLaunch',
+                c.l10n.unlockWhenStartingTheApp,
+                enabled: p['canAuthenticate'] != false,
+                sub: p['canAuthenticate'] == false
+                    ? (engine.state['platform'] == 'windows'
+                          ? c.l10n.windowsHelloUnavailable
+                          : c.l10n.setUpAScreenLockFirst)
+                    : (engine.state['platform'] == 'windows'
+                          ? 'Windows Hello'
+                          : c.l10n.fingerprintOrScreenLock),
+              ),
+            ]),
           group(c.l10n.keysAndServers, [
             go(
               'keys',
@@ -1073,21 +1085,22 @@ class _SettingsPageState extends State<SettingsPage> {
               icon: Icons.verified_user_outlined,
             ),
           ]),
-          group(c.l10n.configurationFile, [
-            go(
-              'export',
-              c.l10n.exportHosts,
-              () => exportTildeHosts(c, engine),
-              sub: 'tilde-hosts.json',
-              icon: Icons.upload_outlined,
-            ),
-            go(
-              'import',
-              c.l10n.importHosts,
-              () => importTildeHosts(c, engine),
-              icon: Icons.download_outlined,
-            ),
-          ]),
+          if (engine.state['supportsHostBackup'] != false)
+            group(c.l10n.configurationFile, [
+              go(
+                'export',
+                c.l10n.exportHosts,
+                () => exportTildeHosts(c, engine),
+                sub: 'tilde-hosts.json',
+                icon: Icons.upload_outlined,
+              ),
+              go(
+                'import',
+                c.l10n.importHosts,
+                () => importTildeHosts(c, engine),
+                icon: Icons.download_outlined,
+              ),
+            ]),
         ];
       case 'fonts':
         return [

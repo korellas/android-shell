@@ -145,6 +145,12 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     return index <= 0 ? '/' : trimmed.substring(0, index);
   }
 
+  void _closeSearch() {
+    _filter.clear();
+    _listingKey.currentState?.filterChanged();
+    setState(() => _searching = false);
+  }
+
   void _editAddress() {
     setState(() {
       _editingAddress = true;
@@ -457,7 +463,8 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       host: '${widget.host['nickname']}',
       onDownload: entry == null
           ? null
-          : () => _guard(() => _downloadMany([entry])),
+          : () =>
+                _guard(() => _downloadMany([entry], directory: _parent(path))),
       newFile: create,
       load: () async {
         if (create) return Uint8List(0);
@@ -1071,25 +1078,34 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     );
   }
 
-  Future<void> _downloadMany(List<SftpName> entries) async {
+  Future<void> _downloadMany(
+    List<SftpName> entries, {
+    String? directory,
+  }) async {
     final contextStrings = context.l10n;
     if (entries.isEmpty) return;
-    final sourceDirectory = _path;
+    final sourceDirectory = directory ?? _path;
     if (entries.length == 1 && !entries.single.attr.isDirectory) {
       final entry = entries.single;
       final source = remoteChild(sourceDirectory, entry.filename);
       try {
-        final staged = row(
+        Future<Map<String, dynamic>> prepare() async => row(
           await widget.engine.query('file.prepareDownload', {
             'name': entry.filename,
           }),
         );
+        var staged = await prepare();
         if (staged['path'] is! String) return;
         _staged.add(staged);
         _queue.add(
           contextStrings.download,
           staged['uri'] as String? ?? entry.filename,
           (job) async {
+            if (!_staged.contains(staged)) {
+              staged = await prepare();
+              if (staged['path'] is! String) throw TransferCancelled();
+              _staged.add(staged);
+            }
             await SftpTransfer(
               files: _files!,
               openChannel: _connection!.openSftp,
@@ -1100,11 +1116,12 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
               overwrite: true,
               onProgress: (_) => _progress(),
             );
-            await widget.engine.query('file.finishTransfer', {
+            final saved = await widget.engine.query('file.finishTransfer', {
               ...staged,
               'save': true,
             });
             _staged.remove(staged);
+            if (saved == false) throw TransferCancelled();
             _downloadComplete(entry.filename, job);
           },
           paths: {source},
@@ -1642,10 +1659,30 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       onAddress: _editAddress,
       onNewFolder: _enabled ? _createDirectory : null,
     );
+    final hasSearch = _searching || _filter.text.isNotEmpty;
+    final unwindNavigation =
+        !pointer &&
+        (_selected.isNotEmpty ||
+            _editingAddress ||
+            hasSearch ||
+            listing.onBack != null);
     return PopScope(
-      canPop: widget.embedded || (!_queue.busy && _operationControl == null),
+      canPop:
+          widget.embedded ||
+          (!unwindNavigation && !_queue.busy && _operationControl == null),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_cancelAndLeave());
+        if (didPop) return;
+        if (!pointer && _selected.isNotEmpty) {
+          _listingKey.currentState?.clearSelection();
+        } else if (!pointer && _editingAddress) {
+          setState(() => _editingAddress = false);
+        } else if (!pointer && hasSearch) {
+          _closeSearch();
+        } else if (!pointer && listing.onBack != null) {
+          listing.onBack!();
+        } else {
+          unawaited(_cancelAndLeave());
+        }
       },
       child: Scaffold(
         appBar: widget.embedded && pointer
@@ -1730,11 +1767,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                                 suffixIcon: IconButton(
                                   tooltip: context.l10n.clearSearch,
                                   icon: const Icon(Icons.close),
-                                  onPressed: () {
-                                    _filter.clear();
-                                    _listingKey.currentState?.filterChanged();
-                                    setState(() => _searching = false);
-                                  },
+                                  onPressed: _closeSearch,
                                 ),
                               ),
                             )

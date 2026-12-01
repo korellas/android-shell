@@ -19,7 +19,11 @@ void main() {
   late TerminalController controller;
   final viewKey = GlobalKey<TerminalViewState>();
 
-  Widget view({bool enabled = true, bool softKeyboard = true}) => MaterialApp(
+  Widget view({
+    bool enabled = true,
+    bool softKeyboard = true,
+    ValueChanged<String>? onOpenUrl,
+  }) => MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     locale: const Locale('ko'),
@@ -29,6 +33,7 @@ void main() {
         controller: controller,
         input: input,
         terminalViewKey: viewKey,
+        onOpenUrl: onOpenUrl,
         keyboardEnabled: enabled,
         showSoftKeyboard: softKeyboard,
       ),
@@ -47,6 +52,43 @@ void main() {
     await tester.tap(find.byType(TerminalView));
     await tester.pump();
   }
+
+  testWidgets('screen reader can read the visible terminal output', (
+    tester,
+  ) async {
+    await open(tester);
+    terminal.write('visible terminal output');
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel(RegExp('visible terminal output')),
+      findsWidgets,
+    );
+  });
+
+  testWidgets(
+    'iPad Ctrl-click opens the link without moving the remote cursor',
+    (tester) async {
+      await open(tester);
+      String? opened;
+      await tester.pumpWidget(view(onOpenUrl: (value) => opened = value));
+      terminal.write('https://example.test');
+      await tester.pump();
+      final render = viewKey.currentState!.renderTerminal;
+      final point = render.localToGlobal(
+        render.getOffset(const CellOffset(2, 0)) + const Offset(1, 1),
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      output.clear();
+      await tester.tapAt(point);
+      await tester.pump();
+      expect(opened, 'https://example.test');
+      expect(output, isEmpty);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 350));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   void edit(WidgetTester tester, String text, {int? composingStart}) {
     final value = '  $text';

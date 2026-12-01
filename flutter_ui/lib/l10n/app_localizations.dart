@@ -4353,6 +4353,12 @@ abstract class AppLocalizations {
   /// **'Prefix key'**
   String get prefixKey;
 
+  /// No description provided for @terminalSwipeHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'One finger moves the cursor with arrow keys. Use two fingers to scroll or send PgUp/PgDn.'**
+  String get terminalSwipeHelp;
+
   /// Tilde app: Two-finger vertical swipe
   ///
   /// In en, this message translates to:
@@ -4568,6 +4574,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unlock when starting the app'**
   String get unlockWhenStartingTheApp;
+
+  /// No description provided for @windowsHelloUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows Hello is unavailable. Check this account’s PIN in Windows Settings → Accounts → Sign-in options. On a managed PC, contact your administrator.'**
+  String get windowsHelloUnavailable;
 
   /// Tilde app: Set up a screen lock first
   ///

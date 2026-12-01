@@ -2395,6 +2395,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get prefixKey => '前缀键';
 
   @override
+  String get terminalSwipeHelp => '单指滑动会发送方向键。使用双指滚动或发送 PgUp/PgDn。';
+
+  @override
   String get twoFingerVerticalSwipe => '双指纵向滑动';
 
   @override
@@ -2503,6 +2506,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get unlockWhenStartingTheApp => '启动应用时要求解锁';
+
+  @override
+  String get windowsHelloUnavailable =>
+      'Windows Hello 不可用。请在 Windows 设置 → 账户 → 登录选项中检查此账户的 PIN。对于受管理的电脑，请联系管理员。';
 
   @override
   String get setUpAScreenLockFirst => '请先设置屏幕锁定';

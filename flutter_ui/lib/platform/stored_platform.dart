@@ -11,6 +11,7 @@ import 'package:android_shell_ui/platform/ssh_keys.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/services.dart';
 import '../l10n/strings.dart';
+import '../terminal/terminal_key_bar.dart';
 
 Map<String, Object?> get _defaultProfile => {
   'id': 1,
@@ -102,11 +103,22 @@ class StoredPlatform {
     this.platform = 'windows',
     this.hardwareKeyboard = true,
     this.exportFile,
+    this.supportsDeviceAuthentication = false,
   });
   final File file;
   final String platform;
-  final bool hardwareKeyboard;
-  final Future<void> Function(String path)? exportFile;
+  final bool hardwareKeyboard, supportsDeviceAuthentication;
+  bool _authenticated = false;
+  Future<bool>? _verification;
+  bool get _locked =>
+      supportsDeviceAuthentication &&
+      _preferences()['authOnLaunch'] == true &&
+      !_authenticated;
+
+  Future<bool> _verify() => _verification ??= native('authenticateApp', {
+    'reason': deviceStrings.unlockWhenStartingTheApp,
+  }).then((value) => value == true).whenComplete(() => _verification = null);
+  final Future<bool> Function(String path)? exportFile;
   final SshPlatformCall native;
   final Future<Uint8List> Function(Uint8List) protect, unprotect;
   Future<void>? _loaded;
@@ -169,12 +181,6 @@ class StoredPlatform {
       throw FormatException(deviceStrings.theSavedColorThemeIsInvalid);
     }
     _data = {...decoded, 'schemes': decoded['schemes'] ?? []};
-    final sealed = _data['secrets'] as String?;
-    if (sealed != null) {
-      _passwords = Map<String, dynamic>.from(
-        jsonDecode(utf8.decode(await unprotect(base64Decode(sealed)))) as Map,
-      );
-    }
     for (final field in [
       'hosts',
       'identities',
@@ -188,6 +194,17 @@ class StoredPlatform {
         final id = record['id'];
         if (id is int && id >= _nextId) _nextId = id + 1;
       }
+    }
+  }
+
+  Future<void>? _secretsLoaded;
+  Future<void> _loadSecrets() => _secretsLoaded ??= _readSecrets();
+  Future<void> _readSecrets() async {
+    final sealed = _data['secrets'] as String?;
+    if (sealed != null) {
+      _passwords = Map<String, dynamic>.from(
+        jsonDecode(utf8.decode(await unprotect(base64Decode(sealed)))) as Map,
+      );
     }
   }
 
@@ -241,17 +258,49 @@ class StoredPlatform {
     if (password is String && password.isNotEmpty) _passwords[key] = password;
   }
 
-  EngineRecord _snapshot() {
+  Future<EngineRecord> _snapshot() async {
+    final canAuthenticate =
+        supportsDeviceAuthentication &&
+        await native('canAuthenticate', {}) == true;
+    if (_locked) {
+      return {
+        'platform': platform,
+        'ready': false,
+        'authenticated': false,
+        'preferences': {'canAuthenticate': canAuthenticate},
+      };
+    }
+    await _loadSecrets();
     final hosts = _records('hosts')
       ..sort((a, b) => '${a['nickname']}'.compareTo('${b['nickname']}'));
+    const barDefaults = {
+      'order': TerminalKeyBar.defaultOrder,
+      'hidden': <String>[],
+      'height': 36,
+      'groupFunctionKeys': true,
+    };
+    final bar = {...barDefaults, ...row(_preferences()['terminalBar'])};
     return {
       ..._data,
       'secrets': null,
       'platform': platform,
       'ready': true,
       'hardwareKeyboard': hardwareKeyboard,
+      'supportsHostBackup': false,
+      'supportsLaunchLock': supportsDeviceAuthentication,
       'preferences': {
         ..._preferences(),
+        'canAuthenticate': canAuthenticate,
+        'terminalBarDefaults': barDefaults,
+        'terminalBarHeights': const [32, 36, 44],
+        'terminalBarHeight': bar['height'],
+        'terminalBarOrder': bar['order'],
+        'terminalBarHidden': bar['hidden'],
+        'terminalBarFn': bar['groupFunctionKeys'],
+        'barKeys': [
+          for (final key in TerminalKeyBar.defaultOrder)
+            {'name': key, 'label': TerminalKeyBar.labels[key]},
+        ],
         'fontFamily': _preferences()['fontFamily'] ?? 'D2CODING',
         'fonts': const [
           {'value': 'D2CODING', 'label': 'D2Coding'},
@@ -633,7 +682,7 @@ class StoredPlatform {
             control: TransferControl()..total = await staged.length(),
             overwrite: true,
           );
-          await exportFile?.call(args['uri'] as String);
+          return await exportFile?.call(args['uri'] as String);
         }
       } finally {
         await staged.parent.delete(recursive: true);
@@ -664,6 +713,8 @@ class StoredPlatform {
 
   Future<List<SSHIdentity>> identities({required int id}) async {
     await _load();
+    if (_locked) throw StateError(deviceStrings.unlockWhenStartingTheApp);
+    await _loadSecrets();
     final key = _find('keys', id);
     final pem = await File(key['path'] as String).readAsString();
     final passphrase = _passwords['key:$id'] as String?;
@@ -672,10 +723,15 @@ class StoredPlatform {
 
   Future<Object?> call(String method, Map<String, Object?> args) async {
     await _load();
+    if (method == 'snapshot') return _snapshot();
+    if (method == 'authenticateApp' && supportsDeviceAuthentication) {
+      if (_locked) _authenticated = await _verify();
+      return _authenticated;
+    }
+    if (_locked) throw StateError(deviceStrings.unlockWhenStartingTheApp);
+    await _loadSecrets();
     if (method.startsWith('scheme.')) return _schemeOperation(method, args);
     switch (method) {
-      case 'snapshot':
-        return _snapshot();
       case 'ssh.prepare':
       case 'session.prepare':
         final prepared = _prepare(args);
@@ -830,6 +886,10 @@ class StoredPlatform {
         await _save();
         return null;
       case 'settings.update':
+        if (args['key'] == 'authOnLaunch' && args['value'] == true) {
+          if (!supportsDeviceAuthentication || !await _verify()) return false;
+          _authenticated = true;
+        }
         if (platform == 'windows' && args['key'] == 'fullscreen') {
           await native('setFullscreen', {'enabled': args['value'] == true});
         }

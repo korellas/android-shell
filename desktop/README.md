@@ -12,6 +12,8 @@ Windows에서는 탭과 창 버튼을 제목 표시줄 한 줄에 배치합니�
 
 접속 설정은 Windows 사용자 데이터 폴더의 Tilde 디렉터리에 저장합니다. 저장한 비밀번호와 키 암호는 Windows 계정의 DPAPI로 보호합니다. 개인키 파일은 사용자가 선택한 원래 위치에서 읽으며 다른 기기의 키나 세션을 가져오지 않습니다.
 
+설정 → 보안에서 앱 시작 잠금을 켜면 다음 실행부터 Windows Hello 인증 후 호스트 목록이 열립니다. 이 Windows 계정에 등록한 PIN, 얼굴 또는 지문으로 인증합니다. 잠금을 사용하던 계정에서 Hello를 제거한 경우 Windows 로그인 옵션에서 같은 계정의 Hello를 다시 설정한 뒤 잠금을 해제하세요.
+
 Windows에서 기본 키 모드를 쓰면 OpenSSH 클라이언트의 `ssh -G` 결과에서 호스트별 `IdentityFile` 후보를 조회합니다. 사용자 이름이나 키 파일명은 고정하지 않습니다. 개인키는 원래 파일에서 읽으며 앱에 별도로 복사·등록하지 않습니다. 암호화된 키의 암호는 연결 중에 묻고 저장하지 않습니다. 앱에서 특정 키를 선택하거나 키 사용을 끄면 해당 선택을 우선합니다. OpenSSH 클라이언트가 없으면 앱에 등록한 키와 비밀번호 인증을 계속 사용할 수 있습니다.
 
 SFTP 목록의 빈 공간이나 폴더 행에 탐색기의 파일·폴더를 놓으면 해당 원격 폴더에 업로드합니다. 원격 일반 파일은 다중 선택해 탐색기로 끌거나 복사하여 다운로드할 수 있습니다. 폴더 다운로드는 목록의 다운로드 기능에서 저장 폴더를 선택합니다. 탐색기에서 복사한 파일·폴더는 원격 목록에 붙여넣어 업로드합니다.
@@ -30,7 +32,7 @@ SSH의 AES-GCM 패킷 암복호화는 Windows CNG를 사용합니다. 암호 협
 
 ## 빌드와 검증
 
-Windows 빌드는 `scripts/build-windows.ps1`의 `requiredFlutterVersion`에 지정된 SDK를 사용합니다. 이 버전에는 [Windows 한국어 IME 커서 수정](https://github.com/flutter/flutter/pull/186353)이 포함됩니다. Microsoft C++ Build Tools와 Windows SDK, Rust MSVC 도구 체인이 준비된 PowerShell에서 실행합니다.
+Windows 빌드는 `scripts/build-windows.ps1`의 `requiredFlutterVersion`에 지정된 SDK를 사용합니다. 이 버전에는 [Windows 한국어 IME 커서 수정](https://github.com/flutter/flutter/pull/186353)이 포함됩니다. C++20을 지원하는 Microsoft C++ Build Tools와 `UserConsentVerifierInterop.h`를 포함한 Windows SDK, Rust MSVC 도구 체인이 준비된 PowerShell에서 실행합니다.
 
 ```powershell
 ./scripts/build-windows.ps1

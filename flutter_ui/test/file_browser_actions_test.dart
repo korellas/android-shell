@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:android_shell_ui/files/file_browser.dart';
+import 'package:android_shell_ui/files/file_preview.dart';
 import 'package:android_shell_ui/files/file_dialogs.dart';
 import 'package:android_shell_ui/files/file_drag_scope.dart';
 import 'package:android_shell_ui/ssh/app_session.dart';
@@ -21,6 +22,13 @@ import 'package:android_shell_ui/l10n/strings.dart';
 
 class BrowserFiles extends FakeFiles {
   final closed = Completer<void>();
+  final statPaths = <String>[];
+  @override
+  Future<SftpFileAttrs> stat(String path, {bool followLink = true}) {
+    statPaths.add(path);
+    return super.stat(path, followLink: followLink);
+  }
+
   @override
   Future<void> get done => closed.future;
   @override
@@ -60,6 +68,21 @@ class BrowserEngine extends UiEngineFixture {
     int hostId, {
     required VoidCallback onChanged,
   }) async => BrowserSession(files, onChanged);
+}
+
+class PreviewEngine extends BrowserEngine {
+  PreviewEngine(super.files);
+  @override
+  Future<dynamic> query(
+    String method, [
+    Map<String, dynamic> args = const {},
+  ]) async {
+    if (method == 'file.prepareDownload') {
+      return {'path': '/unused', 'uri': 'preview.bin'};
+    }
+    if (method == 'file.finishTransfer') return null;
+    return super.query(method, args);
+  }
 }
 
 class RotatingSession extends BrowserSession {
@@ -203,6 +226,7 @@ void main() {
     ThemeData? theme,
     TransitionBuilder? builder,
     bool emptyDestination = false,
+    ValueChanged<FilePreview>? onPreview,
   }) async {
     files = BrowserFiles()
       ..nodes.addAll({
@@ -219,7 +243,10 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('ko'),
         home: FileBrowserPage(
-          engine: BrowserEngine(files),
+          engine: onPreview == null
+              ? BrowserEngine(files)
+              : PreviewEngine(files),
+          onPreview: onPreview,
           host: const {'id': 1, 'nickname': 'test'},
         ),
       ),
@@ -321,6 +348,49 @@ void main() {
       expect(find.text('잘라내기'), findsOneWidget);
     },
   );
+
+  testWidgets('system back unwinds selection, search and folder history', (
+    t,
+  ) async {
+    await show(t, emptyDestination: true);
+    await t.tap(find.text('empty'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('old.txt'), findsOneWidget);
+    await t.tap(find.byTooltip('현재 폴더에서 찾기'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'old');
+    await t.longPress(find.text('old.txt'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('선택 해제'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('empty'), findsOneWidget);
+  });
+
+  testWidgets('preview download retains its original remote folder', (t) async {
+    late FilePreview preview;
+    await show(
+      t,
+      emptyDestination: true,
+      onPreview: (value) => preview = value,
+    );
+    files.nodes['/home/empty/old.txt'] = SftpFileAttrs(size: 25);
+    await t.tap(find.text('old.txt'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('empty'));
+    await t.pumpAndSettle();
+    expect(find.text('old.txt'), findsOneWidget);
+    files.statPaths.clear();
+    preview.onDownload!();
+    await t.pumpAndSettle();
+    expect(files.statPaths, ['/home/old.txt']);
+  });
 
   testWidgets('folder download announces success and opens saved location', (
     t,

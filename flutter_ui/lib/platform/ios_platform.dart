@@ -18,14 +18,14 @@ AndroidEngine createIosEngine({SshPlatformCall? native}) {
       file: File('$directory/state.json'),
       platform: 'ios',
       hardwareKeyboard: false,
+      supportsDeviceAuthentication: true,
       native: call,
       protect: (bytes) async =>
           await call('protect', {'bytes': bytes}) as Uint8List,
       unprotect: (bytes) async =>
           await call('unprotect', {'bytes': bytes}) as Uint8List,
-      exportFile: (path) async {
-        await call('exportFile', {'path': path});
-      },
+      exportFile: (path) async =>
+          await call('exportFile', {'path': path}) == true,
     );
   }();
   return AndroidEngine(

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import CryptoKit
 import Flutter
+import LocalAuthentication
 import Security
 import UIKit
 
@@ -119,6 +120,14 @@ private final class IosPlatform: NSObject, UIDocumentPickerDelegate {
                 let name = URL(fileURLWithPath: args["name"] as? String ?? "Tilde.txt").lastPathComponent
                 return folder.appendingPathComponent(name).path
             }
+        case "canAuthenticate":
+            result(LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil))
+        case "authenticateApp":
+            let auth = LAContext()
+            let reason = args["reason"] as? String ?? "Tilde"
+            auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { verified, _ in
+                DispatchQueue.main.async { result(verified) }
+            }
         case "exportFile":
             guard let path = args["path"] as? String else {
                 result(FlutterError(code: "invalid_path", message: NSLocalizedString("export_file_missing", comment: "Tilde platform error"), details: nil))
@@ -160,12 +169,12 @@ private final class IosPlatform: NSObject, UIDocumentPickerDelegate {
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        finishPicker(nil)
+        finishPicker(exportURL == nil ? nil : false)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         if exportURL != nil {
-            finishPicker(nil)
+            finishPicker(!urls.isEmpty)
             return
         }
         guard let source = urls.first else { finishPicker(nil); return }
