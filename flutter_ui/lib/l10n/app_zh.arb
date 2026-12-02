@@ -266,6 +266,8 @@
   "selectAll": "全选",
   "blockSelection": "矩形选择",
   "share": "分享",
+  "pasteHere": "粘贴到此处",
+  "reconnectAndRetry": "重新连接并重试",
   "paste": "粘贴",
   "copy2": "复制",
   "editAndSend": "编辑后发送",

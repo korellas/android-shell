@@ -266,6 +266,8 @@
   "selectAll": "Seleccionar todo",
   "blockSelection": "Selección en bloque",
   "share": "Compartir",
+  "pasteHere": "Pegar aquí",
+  "reconnectAndRetry": "Volver a conectar y reintentar",
   "paste": "Pegar",
   "copy2": "Copiar",
   "editAndSend": "Editar y enviar",

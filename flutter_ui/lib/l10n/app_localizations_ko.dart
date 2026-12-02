@@ -895,6 +895,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get share => '공유';
 
   @override
+  String get pasteHere => '여기에 붙여넣기';
+
+  @override
+  String get reconnectAndRetry => '재연결 후 재시도';
+
+  @override
   String get paste => '붙여넣기';
 
   @override

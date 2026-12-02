@@ -16,6 +16,7 @@ class FileQueuePanel extends StatefulWidget {
     required this.queue,
     required this.onRetry,
     this.fullPage = false,
+    this.connected = true,
   });
   static Future<void> show(
     BuildContext context,
@@ -34,6 +35,7 @@ class FileQueuePanel extends StatefulWidget {
   final FileJobQueue queue;
   final Future<void> Function(FileJob, BuildContext) onRetry;
   final bool fullPage;
+  final bool connected;
   @override
   State<FileQueuePanel> createState() => _FileQueuePanelState();
 }
@@ -72,24 +74,47 @@ class _FileQueuePanelState extends State<FileQueuePanel> {
         final progress = active == null || total == null || total == 0
             ? null
             : (100 * active.control.bytes / total).clamp(0, 100).floor();
+        final failure = queue.jobs
+            .where((job) => job.state == FileJobState.failed)
+            .firstOrNull;
+        final retry = active == null && failure?.retryable == true;
+        final speed = active == null
+            ? 0
+            : transferBytesPerSecond(active.control, active.startedAt);
+        final retryLabel = widget.connected
+            ? context.l10n.retry
+            : context.l10n.reconnectAndRetry;
         return ListTile(
           dense: true,
-          leading: Icon(failed > 0 ? Icons.error_outline : Icons.sync),
+          leading: Icon(
+            active == null && failure != null
+                ? Icons.error_outline
+                : Icons.sync,
+          ),
           title: Text(
-            active == null
-                ? failed > 0
-                      ? context.l10n.failed(failed.toString())
-                      : context.l10n.queued(pending.toString())
-                : progress == null
-                ? name!
-                : '$name · $progress%',
+            name ??
+                (failure == null
+                    ? context.l10n.queued(pending.toString())
+                    : '${context.l10n.failed(failed.toString())} · ${fileName(failure.target)}'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          trailing: Tooltip(
-            message: context.l10n.expandTransferQueue,
-            child: const Icon(Icons.chevron_right),
-          ),
+          trailing: retry
+              ? TextButton(
+                  child: Text(retryLabel),
+                  onPressed: () => widget.onRetry(failure!, context),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (speed > 0) Text('${formatBytes(speed.round())}/s · '),
+                    if (progress != null) Text('$progress%'),
+                    Tooltip(
+                      message: context.l10n.expandTransferQueue,
+                      child: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
           onTap: () => FileQueuePanel.show(context, queue, widget.onRetry),
         );
       }

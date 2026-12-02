@@ -890,6 +890,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get share => '分享';
 
   @override
+  String get pasteHere => '粘贴到此处';
+
+  @override
+  String get reconnectAndRetry => '重新连接并重试';
+
+  @override
   String get paste => '粘贴';
 
   @override

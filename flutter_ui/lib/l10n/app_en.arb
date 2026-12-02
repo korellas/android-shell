@@ -1237,6 +1237,8 @@
   "@share": {
     "description": "Tilde app: Share"
   },
+  "pasteHere": "Paste here",
+  "reconnectAndRetry": "Reconnect and retry",
   "paste": "Paste",
   "@paste": {
     "description": "Tilde app: Paste"

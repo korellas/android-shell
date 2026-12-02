@@ -894,6 +894,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get share => '共有';
 
   @override
+  String get pasteHere => 'ここに貼り付け';
+
+  @override
+  String get reconnectAndRetry => '再接続して再試行';
+
+  @override
   String get paste => '貼り付け';
 
   @override

@@ -1707,6 +1707,18 @@ abstract class AppLocalizations {
   /// **'Share'**
   String get share;
 
+  /// No description provided for @pasteHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste here'**
+  String get pasteHere;
+
+  /// No description provided for @reconnectAndRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnect and retry'**
+  String get reconnectAndRetry;
+
   /// Tilde app: Paste
   ///
   /// In en, this message translates to:

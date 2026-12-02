@@ -30,6 +30,19 @@ class TreeFiles extends FakeFiles {
   Future<String> readlink(String path) async => links[path]!;
 }
 
+class InterruptedFileChannel extends FakeFiles {
+  @override
+  Future<SftpFile> open(
+    String path, {
+    SftpFileOpenMode mode = SftpFileOpenMode.read,
+  }) async {
+    throw SftpAbortError('lost reply to remote open');
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
 void main() {
   late Directory temporary;
   late TreeFiles files;
@@ -74,6 +87,44 @@ void main() {
       }
     },
   );
+
+  for (final channelOpened in [false, true]) {
+    test(
+      'regular upload retry boundary includes the remote create request (channelOpened=$channelOpened)',
+      () async {
+        final source = await File(
+          '${temporary.path}/com.application.xxxxx.apk',
+        ).writeAsBytes([0, 255]);
+        final job = FileJob('upload', '/target.apk', (_) async {}, {});
+        final tree = SftpTreeTransfer(files, () async {
+          if (!channelOpened) {
+            throw SftpAbortError('lost before channel opened');
+          }
+          return InterruptedFileChannel();
+        });
+        final plan = await tree.planUpload(
+          source.path,
+          job.target,
+          job.control,
+        );
+        var writeStarted = false;
+        await expectLater(
+          tree.run(
+            plan,
+            upload: true,
+            job: job,
+            resolve: (_, _) async => null,
+            changed: () {},
+            beforeRemoteWrite: () => writeStarted = true,
+          ),
+          throwsA(isA<SftpAbortError>()),
+        );
+        expect(writeStarted, channelOpened);
+        expect(job.control.bytes, 0);
+        expect(files.nodes.containsKey(job.target), isFalse);
+      },
+    );
+  }
 
   test('link upload uses target content and stages before rename', () async {
     final job = FileJob('link', '/target/link', (_) async {}, {});

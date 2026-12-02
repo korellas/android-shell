@@ -5,6 +5,12 @@ import 'package:flutter/material.dart';
 import 'transfer.dart';
 import '../l10n/strings.dart';
 
+double transferBytesPerSecond(TransferControl control, DateTime? startedAt) {
+  if (startedAt == null) return 0;
+  final elapsed = DateTime.now().difference(startedAt).inMilliseconds;
+  return elapsed > 0 ? control.bytes * 1000 / elapsed : 0;
+}
+
 class TransferProgress extends StatelessWidget {
   const TransferProgress({
     super.key,
@@ -24,10 +30,7 @@ class TransferProgress extends StatelessWidget {
         : total == 0
         ? 1.0
         : (control.bytes / total).clamp(0.0, 1.0);
-    final elapsed = startedAt == null
-        ? 0.0
-        : DateTime.now().difference(startedAt!).inMilliseconds / 1000;
-    final speed = elapsed > 0 ? control.bytes / elapsed : 0.0;
+    final speed = transferBytesPerSecond(control, startedAt);
     final remaining = total == null || speed <= 0
         ? null
         : ((total - control.bytes).clamp(0, total) / speed).ceil();

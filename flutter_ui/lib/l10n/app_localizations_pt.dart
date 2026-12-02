@@ -923,6 +923,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get share => 'Compartilhar';
 
   @override
+  String get pasteHere => 'Colar aqui';
+
+  @override
+  String get reconnectAndRetry => 'Reconectar e tentar novamente';
+
+  @override
   String get paste => 'Colar';
 
   @override

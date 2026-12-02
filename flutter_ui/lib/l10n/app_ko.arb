@@ -266,6 +266,8 @@
   "selectAll": "전체 선택",
   "blockSelection": "블록 선택",
   "share": "공유",
+  "pasteHere": "여기에 붙여넣기",
+  "reconnectAndRetry": "재연결 후 재시도",
   "paste": "붙여넣기",
   "copy2": "복사",
   "editAndSend": "편집 후 전송",

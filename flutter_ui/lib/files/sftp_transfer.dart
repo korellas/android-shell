@@ -52,6 +52,7 @@ class SftpTransfer {
     required TransferControl control,
     bool overwrite = false,
     int? permissions,
+    void Function()? beforeRemoteWrite,
     void Function(int)? onProgress,
   }) async {
     final stat = await source.stat();
@@ -78,6 +79,7 @@ class SftpTransfer {
     final temporary = '$directory.tilde-upload-$suffix.part';
     var staged = false;
     try {
+      beforeRemoteWrite?.call();
       staged = true;
       final file = await channel.open(
         temporary,

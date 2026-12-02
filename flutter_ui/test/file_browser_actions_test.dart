@@ -171,6 +171,17 @@ class InterruptedUploadFiles extends ConflictFiles {
   }
 }
 
+class StaleUploadFiles extends InterruptedUploadFiles {
+  @override
+  Future<SftpFileAttrs> stat(String path, {bool followLink = true}) async {
+    if (path.endsWith('/old.txt')) {
+      disconnected = true;
+      throw SftpAbortError('disconnected before write');
+    }
+    return super.stat(path, followLink: followLink);
+  }
+}
+
 class CheckedDirectoryFiles extends ConflictFiles {
   @override
   Future<List<SftpName>> listdir(String path) async {
@@ -338,14 +349,14 @@ void main() {
       await show(t, emptyDestination: true);
       await t.longPress(find.text('old.txt'));
       await t.pumpAndSettle();
-      expect(find.text('잘라내기'), findsNothing);
+      expect(find.widgetWithText(TextButton, '잘라내기'), findsOneWidget);
       expect(find.byTooltip('선택 해제'), findsOneWidget);
       await t.tap(find.text('empty'));
       await t.pumpAndSettle();
       expect(find.textContaining('2개 선택'), findsOneWidget);
       await t.tap(find.byTooltip('old.txt 작업'));
       await t.pumpAndSettle();
-      expect(find.text('잘라내기'), findsOneWidget);
+      expect(find.text('잘라내기').hitTestable(), findsOneWidget);
     },
   );
 
@@ -413,12 +424,7 @@ void main() {
     );
     await t.longPress(find.text('empty'));
     await t.pumpAndSettle();
-    await t.tap(
-      find.descendant(
-        of: find.byType(AppBar),
-        matching: find.byTooltip('다운로드'),
-      ),
-    );
+    await t.tap(find.widgetWithText(TextButton, '다운로드'));
     for (var i = 0; i < 50 && find.byType(SnackBar).evaluate().isEmpty; i++) {
       await t.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -456,14 +462,13 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await show(tester, emptyDestination: true);
-    await action(tester, '잘라내기');
-    await tester.tap(find.byTooltip('선택 해제'));
+    await tester.longPress(find.text('old.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '잘라내기'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('empty'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('메뉴'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(PopupMenuItem<VoidCallback>, '붙여넣기'));
+    await tester.tap(find.text('여기에 붙여넣기'));
     await tester.pumpAndSettle();
     expect(files.nodes, contains('/home/empty/old.txt'));
     expect(files.nodes, isNot(contains('/home/old.txt')));
@@ -494,6 +499,53 @@ void main() {
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
+
+  for (final failsAgain in [false, true]) {
+    testWidgets(
+      'stale first upload lookup recovers once (failsAgain=$failsAgain)',
+      (t) async {
+        final temp = Directory.systemTemp.createTempSync('tilde-stale-');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final link = Link('${temp.path}/source')..createSync('target');
+        final dir = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
+        final replacement = (failsAgain ? StaleUploadFiles() : ConflictFiles())
+          ..nodes['/home'] = dir;
+        final engine = RecoveringUploadEngine(
+          StaleUploadFiles(),
+          replacement,
+          link.path,
+          keepSsh: false,
+        );
+        await t.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('ko'),
+            home: FileBrowserPage(
+              engine: engine,
+              host: const {'id': 1, 'nickname': 'test'},
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('업로드'));
+        for (var i = 0; i < 80; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump();
+          if (replacement.nodes.containsKey('/home/old.txt') ||
+              find.text('재연결 후 재시도').evaluate().isNotEmpty) {
+            break;
+          }
+        }
+        await t.pumpAndSettle();
+        expect(engine.connections, 2);
+        expect(replacement.nodes.containsKey('/home/old.txt'), !failsAgain);
+        if (failsAgain) expect(find.text('재연결 후 재시도'), findsOneWidget);
+      },
+    );
+  }
 
   for (final (removed, cancel) in [
     (false, false),
@@ -547,15 +599,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(engine.connections, 1);
         if (cancel) {
-          await tester.tap(find.byTooltip('다시 연결'));
+          await tester.tap(find.byTooltip('메뉴'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('다시 연결'));
           await tester.pumpAndSettle();
           expect(engine.connections, 2);
           expect(second.nodes.containsKey('/home/old.txt'), isFalse);
           expect(find.byType(RemoteFolderPicker), findsNothing);
         }
-        await tester.tap(find.byTooltip('전송 목록 펼치기'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '다시 시도'));
+        if (cancel) {
+          await tester.tap(find.byTooltip('메뉴'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('전송 목록'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(
+          find.widgetWithText(TextButton, cancel ? '다시 시도' : '재연결 후 재시도'),
+        );
         await until(() => engine.connections == 2);
         if (removed) {
           await until(
@@ -610,12 +670,49 @@ void main() {
     expect(find.text('old.txt'), findsOneWidget);
   });
 
+  testWidgets(
+    'narrow path shows the leaf and opens ancestors and address entry',
+    (t) async {
+      t.view.physicalSize = const Size(360, 720);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await show(t);
+      await t.tap(find.text('/home'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('원격 폴더 경로'));
+      await t.pumpAndSettle();
+      const folder =
+          '/home/projects/a-very-long-directory-name/subdirectory/app';
+      await t.enterText(find.byType(TextField), folder);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      final label = find.textContaining('…/');
+      expect(t.widget<Text>(label).data, endsWith('/app'));
+      await t.tap(label);
+      await t.pumpAndSettle();
+      expect(find.text(folder), findsOneWidget);
+      await t.tap(find.text('/home/projects'));
+      await t.pumpAndSettle();
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text && widget.semanticsLabel == '/home/projects',
+        ),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('returning to a filtered folder shows the restored query', (
     t,
   ) async {
     await show(t);
     files.nodes['/home/docs'] = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
-    await t.tap(find.byIcon(Icons.refresh));
+    await t.tap(find.byTooltip('메뉴'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('새로고침'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('현재 폴더에서 찾기'));
     await t.pumpAndSettle();
@@ -811,7 +908,7 @@ void main() {
         await tester.tap(find.byTooltip('선택 해제'));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byTooltip('메뉴'));
+      await tester.tap(find.byTooltip('만들기'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('새 폴더'));
       await tester.pumpAndSettle();

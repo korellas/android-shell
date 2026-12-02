@@ -917,6 +917,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get share => 'Share';
 
   @override
+  String get pasteHere => 'Paste here';
+
+  @override
+  String get reconnectAndRetry => 'Reconnect and retry';
+
+  @override
   String get paste => 'Paste';
 
   @override

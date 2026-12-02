@@ -152,6 +152,7 @@ class SftpTreeTransfer {
     required FileJob job,
     required ResolveFileConflict resolve,
     required void Function() changed,
+    void Function()? beforeRemoteWrite,
   }) async {
     final control = job.control;
     job.totalFiles = plan
@@ -224,6 +225,7 @@ class SftpTreeTransfer {
         }
         if (existing == null) {
           if (upload) {
+            beforeRemoteWrite?.call();
             await files.mkdir(destination).timeout(timeout);
           } else {
             await Directory(destination).create();
@@ -269,6 +271,7 @@ class SftpTreeTransfer {
               );
               final staged =
                   '$directory.tilde-link-${DateTime.now().microsecondsSinceEpoch}';
+              beforeRemoteWrite?.call();
               await files.link(entry.linkTarget!, staged).timeout(timeout);
               try {
                 await control.ready;
@@ -309,6 +312,7 @@ class SftpTreeTransfer {
             await transfer.upload(
               File(entry.source),
               destination,
+              beforeRemoteWrite: beforeRemoteWrite,
               control: leaf,
               overwrite: overwrite,
               onProgress: progress,
