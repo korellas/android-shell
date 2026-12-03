@@ -94,8 +94,11 @@ void main() {
         final closed = tester.getRect(toolbar);
         expect(closed.right - tester.getRect(more).right, closeTo(4, .01));
         if (scale <= 1.2) {
-          expect(closed.height, 44);
-          expect(tester.getSize(more), const Size(36, 36));
+          expect(closed.height, kMinInteractiveDimension + 8);
+          expect(
+            tester.getSize(more),
+            const Size.square(kMinInteractiveDimension),
+          );
           final caret = view.currentState!.renderTerminal;
           final bottom = caret
               .localToGlobal(caret.getOffset(CellOffset(last, 7)))
