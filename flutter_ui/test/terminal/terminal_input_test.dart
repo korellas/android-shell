@@ -184,6 +184,22 @@ void main() {
   });
 
   testWidgets(
+    'Android IME commits uppercase text and appends digits once',
+    (tester) async {
+      await open(tester);
+      edit(tester, 'HH', composingStart: 0);
+      edit(tester, 'HH5');
+      expect(output.join(), 'HH5');
+      edit(tester, 'HH55');
+      expect(output.join(), 'HH55');
+      edit(tester, 'HH5');
+      edit(tester, '');
+      expect(output.join(), 'HH55\x7f\x7f\x7f\x7f');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'iOS hardware IME can replace text without a composing range',
     (tester) async {
       await open(tester);
