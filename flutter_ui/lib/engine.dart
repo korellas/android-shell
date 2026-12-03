@@ -94,24 +94,12 @@ class AndroidEngine extends ChangeNotifier {
   AppSshSession? sshSession(int id) =>
       _sessions[id] is AppSshSession ? _sessions[id] as AppSshSession : null;
 
-  int _pendingFileDocuments = 0;
-  bool get choosingFileDocument => _pendingFileDocuments > 0;
+  int _fileBrowserCount = 0;
+  bool get hasFileBrowser => _fileBrowserCount > 0;
+  void enterFileBrowser() => _fileBrowserCount++;
+  void leaveFileBrowser() => _fileBrowserCount--;
 
-  Future<dynamic> chooseFileDocument(
-    String method, [
-    EngineRecord args = const {},
-  ]) async {
-    _pendingFileDocuments++;
-    try {
-      return await query(method, args);
-    } finally {
-      try {
-        if (!isDisposed && state['authenticated'] == false) await refresh();
-      } finally {
-        _pendingFileDocuments--;
-      }
-    }
-  }
+  final _activeFileConnections = <AppSshSession>{};
 
   Future<AppSshSession> createFileConnection(
     int hostId, {
@@ -126,15 +114,27 @@ class AndroidEngine extends ChangeNotifier {
     for (final config in [prepared, ...rows(prepared['jumps'])]) {
       config['keys'] = _keys.decorateKeys(rows(config['keys']));
     }
-    return AppSshSession(
+    late final AppSshSession session;
+    var wasConnected = false;
+    session = AppSshSession(
       id: ++_nextSessionId,
       prepared: prepared,
       platform: _platformQuery,
-      onChanged: onChanged,
+      onChanged: () {
+        final changed = session.connecting || session.connected
+            ? _activeFileConnections.add(session)
+            : _activeFileConnections.remove(session);
+        if (changed || wasConnected != session.connected) {
+          wasConnected = session.connected;
+          _sessionChanged();
+        }
+        onChanged();
+      },
       loadStoredIdentities: _keys.identities,
       loadSystemIdentities: _systemIdentityLoader,
       transportFactory: _sshTransportFactory,
     );
+    return session;
   }
 
   final _localEvents = const EventChannel(
@@ -201,6 +201,13 @@ class AndroidEngine extends ChangeNotifier {
   }
 
   List<EngineRecord> _runtimeRows() => [
+    for (final file in _activeFileConnections)
+      {
+        'id': file.id,
+        'host': file.host,
+        'connected': file.connected,
+        'connecting': file.connecting,
+      },
     for (final session in _sessions.values)
       {
         ...session.record,
@@ -630,6 +637,12 @@ class AndroidEngine extends ChangeNotifier {
       return null;
     }
     if (method == 'session.disconnectAll' || method == 'host.disconnect') {
+      for (final file in _activeFileConnections.toList()) {
+        if (method == 'session.disconnectAll' ||
+            file.host['id'] == args['id']) {
+          await file.disconnect();
+        }
+      }
       for (final session in _sessions.values.toList()) {
         if ((method == 'session.disconnectAll' &&
                 !(args['excludeLocal'] == true &&

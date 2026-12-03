@@ -550,6 +550,17 @@ void main() {
       await t.pumpAndSettle();
       expect(t.state(find.byType(FileBrowserPage)), same(page));
       expect(find.text('report.txt'), findsOneWidget);
+      // Home/screen lock after the picker result has already returned.
+      unlocked = false;
+      await engine.refresh();
+      await t.pumpAndSettle();
+      expect(find.text('report.txt'), findsNothing);
+      expect(page.mounted, isTrue);
+      await t.binding.handlePopRoute();
+      unlocked = true;
+      await engine.refresh();
+      await t.pumpAndSettle();
+      expect(t.state(find.byType(FileBrowserPage)), same(page));
     },
   );
 

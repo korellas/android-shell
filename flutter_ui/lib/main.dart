@@ -62,16 +62,17 @@ class _AndroidShellAppState extends State<AndroidShellApp>
     super.dispose();
   }
 
-  bool get _lockedPicker =>
+  bool get _lockedFileBrowser =>
       defaultTargetPlatform == TargetPlatform.android &&
-      engine.choosingFileDocument &&
+      engine.hasFileBrowser &&
       engine.state['authenticated'] == false;
 
   @override
-  Future<bool> didPopRoute() async => _lockedPicker;
+  Future<bool> didPopRoute() async => _lockedFileBrowser;
 
   @override
-  bool handleStartBackGesture(PredictiveBackEvent backEvent) => _lockedPicker;
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) =>
+      _lockedFileBrowser;
 
   ThemeData _theme(Brightness brightness) => tildeTheme(brightness, engine);
 
@@ -98,7 +99,7 @@ class _AndroidShellAppState extends State<AndroidShellApp>
                   Visibility(
                     visible: engine.ready,
                     maintainState: true,
-                    child: engine.ready || _lockedPicker
+                    child: engine.ready || _lockedFileBrowser
                         ? child!
                         : const SizedBox.shrink(),
                   ),

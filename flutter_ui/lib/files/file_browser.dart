@@ -74,6 +74,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   @override
   void initState() {
     super.initState();
+    widget.engine.enterFileBrowser();
     _queue.addListener(_changed);
     widget.registerLeaveGuard?.call(_canLeave);
     unawaited(_connect());
@@ -274,7 +275,9 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       _loading = false;
       _error = context.l10n.serverConnectionLost;
     });
-    if (!_opening && _path.isNotEmpty) {
+    if (!_opening &&
+        _path.isNotEmpty &&
+        _connection?.record['disconnectReason'] != 'USER_REQUESTED') {
       unawaited(_connect(reuseTransport: true));
     }
   }
@@ -1075,7 +1078,13 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                 error is SocketException;
             if (!disconnected) rethrow;
             if (!_connected) _queue.suspended = true;
-            if (wrote || recovered) rethrow;
+            if (wrote ||
+                recovered ||
+                (identical(_connection, connection) &&
+                    connection?.record['disconnectReason'] ==
+                        'USER_REQUESTED')) {
+              rethrow;
+            }
             recovered = true;
             if (!_connected || identical(files, _files) || _opening) {
               await _connect();
@@ -1091,9 +1100,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   Future<void> _pickUpload() async {
     final target = _path;
     try {
-      final staged = row(
-        await widget.engine.chooseFileDocument('file.pickUpload'),
-      );
+      final staged = row(await widget.engine.query('file.pickUpload'));
       if (staged['path'] is! String) return;
       _staged.add(staged);
       await _uploadPaths(
@@ -1139,7 +1146,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       final source = remoteChild(sourceDirectory, entry.filename);
       try {
         Future<Map<String, dynamic>> prepare() async => row(
-          await widget.engine.chooseFileDocument('file.prepareDownload', {
+          await widget.engine.query('file.prepareDownload', {
             'name': entry.filename,
           }),
         );
@@ -1295,6 +1302,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   void dispose() {
     _leaving = true;
     _operationControl?.cancel();
+    widget.engine.leaveFileBrowser();
     _queue.removeListener(_changed);
     _queue.dispose();
     unawaited(_connection?.dispose());
