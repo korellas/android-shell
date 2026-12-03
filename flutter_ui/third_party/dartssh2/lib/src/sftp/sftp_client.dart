@@ -257,6 +257,9 @@ class SftpClient {
     return SftpStatVfs.fromReply(stat);
   }
 
+  /// Completes when this client can no longer process requests.
+  Future<void> get done => _terminalState.done;
+
   /// Close the sftp session.
   ///
   /// This also closes the underlying SSH channel that the sftp subsystem runs

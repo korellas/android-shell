@@ -32,6 +32,12 @@ class FileJobQueue extends ChangeNotifier {
   final jobs = <FileJob>[];
   Future<void>? _pump;
   bool _disposed = false;
+  bool _suspended = false;
+  set suspended(bool value) {
+    _suspended = value;
+    if (!value && !_disposed && busy) _start();
+  }
+
   FileJob add(
     String label,
     String target,
@@ -73,12 +79,12 @@ class FileJobQueue extends ChangeNotifier {
   void _start() {
     _pump ??= Future<void>.microtask(_drain).whenComplete(() {
       _pump = null;
-      if (!_disposed && busy) _start();
+      if (!_disposed && !_suspended && busy) _start();
     });
   }
 
   Future<void> _drain() async {
-    while (!_disposed) {
+    while (!_disposed && !_suspended) {
       final pending = jobs.where((job) => job.state == FileJobState.pending);
       if (pending.isEmpty) break;
       final job = pending.first;

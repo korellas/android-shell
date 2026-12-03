@@ -41,7 +41,8 @@ class AndroidShellApp extends StatefulWidget {
   State<AndroidShellApp> createState() => _AndroidShellAppState();
 }
 
-class _AndroidShellAppState extends State<AndroidShellApp> {
+class _AndroidShellAppState extends State<AndroidShellApp>
+    with WidgetsBindingObserver {
   late final engine =
       widget.engine ??
       (defaultTargetPlatform == TargetPlatform.iOS
@@ -50,14 +51,28 @@ class _AndroidShellAppState extends State<AndroidShellApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(engine.start());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     engine.dispose();
     super.dispose();
   }
+
+  bool get _lockedFileBrowser =>
+      defaultTargetPlatform == TargetPlatform.android &&
+      engine.hasFileBrowser &&
+      engine.state['authenticated'] == false;
+
+  @override
+  Future<bool> didPopRoute() async => _lockedFileBrowser;
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) =>
+      _lockedFileBrowser;
 
   ThemeData _theme(Brightness brightness) => tildeTheme(brightness, engine);
 
@@ -77,7 +92,23 @@ class _AndroidShellAppState extends State<AndroidShellApp> {
             insetPadding: tildeToastInsets(MediaQuery.sizeOf(context).width),
           ),
         ),
-        child: engine.ready ? child! : AppGate(engine: engine),
+        child: defaultTargetPlatform == TargetPlatform.android
+            ? Stack(
+                fit: StackFit.expand,
+                children: [
+                  Visibility(
+                    visible: engine.ready,
+                    maintainState: true,
+                    child: engine.ready || _lockedFileBrowser
+                        ? child!
+                        : const SizedBox.shrink(),
+                  ),
+                  if (!engine.ready) AppGate(engine: engine),
+                ],
+              )
+            : engine.ready
+            ? child!
+            : AppGate(engine: engine),
       ),
       themeMode: switch (engine.preferences['themeMode']) {
         'LIGHT' => ThemeMode.light,
@@ -1398,12 +1429,21 @@ class AppGate extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (engine.state['authenticated'] == false)
+          if (engine.state['authenticated'] == false) ...[
+            if (engine.state['platform'] == 'windows' &&
+                engine.preferences['canAuthenticate'] == false)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  context.l10n.windowsHelloUnavailable,
+                  textAlign: TextAlign.center,
+                ),
+              ),
             FilledButton(
               onPressed: () => runEngine(context, engine, 'authenticateApp'),
               child: Text(context.l10n.unlock),
-            )
-          else if (engine.state['error'] != null) ...[
+            ),
+          ] else if (engine.state['error'] != null) ...[
             Text(context.l10n.couldNotPrepareAppData),
             TextButton(
               onPressed: () =>

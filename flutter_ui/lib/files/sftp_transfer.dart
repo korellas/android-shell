@@ -52,6 +52,7 @@ class SftpTransfer {
     required TransferControl control,
     bool overwrite = false,
     int? permissions,
+    void Function()? beforeRemoteWrite,
     void Function(int)? onProgress,
   }) async {
     final stat = await source.stat();
@@ -77,7 +78,9 @@ class SftpTransfer {
     );
     final temporary = '$directory.tilde-upload-$suffix.part';
     var staged = false;
+    Object? uploadError;
     try {
+      beforeRemoteWrite?.call();
       staged = true;
       final file = await channel.open(
         temporary,
@@ -116,31 +119,30 @@ class SftpTransfer {
       control.check();
       await channel.rename(temporary, destination, overwrite: overwrite);
       staged = false;
-    } catch (_) {
+    } catch (error) {
+      uploadError = error;
       if (control.cancelled) throw TransferCancelled();
       rethrow;
     } finally {
       control.interrupt = null;
-      await channel.close();
-      if (staged) {
-        try {
-          await _files.remove(temporary).timeout(const Duration(seconds: 10));
-        } on SftpStatusError catch (error) {
-          if (error.code != SftpStatusCode.noSuchFile) {
-            throw FileSystemException(
-              deviceStrings.couldNotRemoveTheTemporaryUploadFileCheckThe(
-                (error).toString(),
-              ),
-              temporary,
-            );
+      try {
+        await channel.close();
+      } catch (_) {
+        if (uploadError == null) rethrow;
+      } finally {
+        if (staged) {
+          try {
+            await _files.remove(temporary).timeout(const Duration(seconds: 10));
+          } catch (cleanupError) {
+            if (cleanupError is! SftpStatusError ||
+                cleanupError.code != SftpStatusCode.noSuchFile) {
+              final detail = deviceStrings
+                  .couldNotRemoveTheTemporaryUploadFileCheckThe(
+                    '$cleanupError',
+                  );
+              throw FileSystemException('$uploadError\n$detail', temporary);
+            }
           }
-        } catch (error) {
-          throw FileSystemException(
-            deviceStrings.couldNotInspectTheTemporaryUploadFileCheckThe(
-              (error).toString(),
-            ),
-            temporary,
-          );
         }
       }
     }

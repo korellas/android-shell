@@ -37,6 +37,7 @@ Future<void> main() async {
   final secrets = WindowsSecrets();
   final platform = WindowsPlatform(
     file: File('$root/Tilde/state.json'),
+    supportsDeviceAuthentication: true,
     native: (method, args) => channel.invokeMethod<Object?>(method, args),
     protect: secrets.protect,
     unprotect: secrets.unprotect,

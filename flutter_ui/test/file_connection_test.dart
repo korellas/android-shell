@@ -32,9 +32,10 @@ class FileTransport extends SshSession {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
-    'file connection authenticates separately without a terminal or runtime session',
+    'file connection authenticates separately with native network lifetime and no terminal tab',
     () async {
       final calls = <String>[];
+      final runtime = <List<EngineRecord>>[];
       FileTransport? transport;
       final engine = AndroidEngine(
         sshTransportFactory:
@@ -73,6 +74,9 @@ void main() {
               'keys': [],
               'profile': {'encoding': 'UTF-8'},
             };
+          case 'runtime.sessions':
+            runtime.add(rows(call.arguments['sessions']));
+            return null;
           case 'ssh.decode':
             return '';
           case 'ssh.encode':
@@ -105,7 +109,13 @@ void main() {
             hasLength(1),
           );
           expect(calls, isNot(contains('session.prepare')));
-          expect(calls, isNot(contains('runtime.sessions')));
+          await Future<void>.delayed(Duration.zero);
+          expect(runtime.last.single['connected'], true);
+          expect(runtime.last.single['host']['id'], 4);
+          await engine.query('session.disconnectAll');
+          await Future<void>.delayed(Duration.zero);
+          expect(connection.connected, false);
+          expect(runtime.last, isEmpty);
         } finally {
           await connection.dispose();
         }

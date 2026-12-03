@@ -1,3 +1,4 @@
 // Copyright 2026 Kenny Root
 // SPDX-License-Identifier: Apache-2.0
 "NSLocalNetworkUsageDescription" = "SSHサーバーに接続し、ローカルネットワーク上のアプリをデバッグします。";
+"NSFaceIDUsageDescription" = "Face IDでTildeのロックを解除します。";

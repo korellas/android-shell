@@ -29,7 +29,7 @@ void main() {
         (args['bytes'] as Uint8List).map((byte) => byte ^ 170).toList(),
       ),
       'saveFile' => '${directory.path}/export.txt',
-      'exportFile' => null,
+      'exportFile' || 'canAuthenticate' => true,
       _ => throw StateError('Unexpected native call: $method'),
     };
   }
@@ -95,6 +95,97 @@ void main() {
       reopened.query('ssh.saveHost', {...changed, 'accept': true}),
       throwsA(isA<EngineException>()),
     );
+  });
+
+  test(
+    'launch lock gates data and operations until system verification succeeds',
+    () async {
+      var verified = false;
+      AndroidEngine launch() => createIosEngine(
+        native: (method, args) async {
+          if (method == 'authenticateApp') return verified;
+          return native(method, args);
+        },
+      );
+      final first = launch();
+      addTearDown(first.dispose);
+      await first.start();
+      expect(first.preferences['canAuthenticate'], true);
+      await first.invoke('settings.update', {
+        'key': 'authOnLaunch',
+        'value': true,
+      });
+      expect(first.preferences['authOnLaunch'], isNot(true));
+      verified = true;
+      await first.invoke('host.save', {
+        'hostname': 'server.test',
+        'nickname': 'private',
+        'password': 'stored-test-password',
+      });
+      await first.invoke('settings.update', {
+        'key': 'authOnLaunch',
+        'value': true,
+      });
+      calls.clear();
+      final next = launch();
+      addTearDown(next.dispose);
+      await next.start();
+      expect(calls, isNot(contains('unprotect')));
+      expect(next.ready, false);
+      expect(next.list('hosts'), isEmpty);
+      expect(next.state['authenticated'], false);
+      await expectLater(
+        next.query('settings.update', {'key': 'authOnLaunch', 'value': false}),
+        throwsA(isA<EngineException>()),
+      );
+      verified = false;
+      await next.invoke('authenticateApp');
+      expect(next.ready, false);
+      verified = true;
+      await next.invoke('authenticateApp');
+      expect(next.ready, true);
+      expect(next.list('hosts').single['nickname'], 'private');
+    },
+  );
+
+  test('special key bar defaults and edits survive reopening', () async {
+    final engine = createIosEngine(native: native);
+    addTearDown(engine.dispose);
+    await engine.start();
+    final prefs = engine.preferences;
+    expect(prefs['terminalBarOrder'], contains('UP'));
+    expect(prefs['terminalBarHeight'], 36);
+    await engine.invoke('settings.update', {
+      'key': 'terminalBar',
+      'value': {
+        ...row(prefs['terminalBarDefaults']),
+        'height': 44,
+        'hidden': ['UP'],
+      },
+    });
+    final reopened = createIosEngine(native: native);
+    addTearDown(reopened.dispose);
+    await reopened.start();
+    expect(reopened.preferences['terminalBarHeight'], 44);
+    expect(reopened.preferences['terminalBarHidden'], ['UP']);
+  });
+
+  test('iPad reports cancellation of a staged download export', () async {
+    final engine = createIosEngine(
+      native: (method, args) async =>
+          method == 'exportFile' ? false : await native(method, args),
+    );
+    addTearDown(engine.dispose);
+    final stage = row(
+      await engine.query('file.prepareDownload', {'name': 'test.txt'}),
+    );
+    final file = File(stage['path'] as String);
+    await file.writeAsString('test');
+    expect(
+      await engine.query('file.finishTransfer', {...stage, 'save': true}),
+      false,
+    );
+    expect(await file.exists(), false);
   });
 
   test('iOS exports a document after writing its contents', () async {

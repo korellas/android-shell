@@ -289,8 +289,9 @@ class _TerminalActionsState extends State<TerminalActions> {
   Widget _menu() {
     final selected = _selection != null && !_selection!.isCollapsed;
     final colors = Theme.of(context).colorScheme;
+    final targetSize = tildePointer(context) ? 36.0 : kMinInteractiveDimension;
     final actionStyle = TextButton.styleFrom(
-      minimumSize: const Size(0, 36),
+      minimumSize: Size(0, targetSize),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       foregroundColor: colors.onSurface,
@@ -471,8 +472,8 @@ class _TerminalActionsState extends State<TerminalActions> {
                   IconButton(
                     tooltip: context.l10n.moreSelectionOptions,
                     style: IconButton.styleFrom(
-                      fixedSize: const Size(36, 36),
-                      minimumSize: const Size(36, 36),
+                      fixedSize: Size.square(targetSize),
+                      minimumSize: Size.square(targetSize),
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       shape: RoundedRectangleBorder(

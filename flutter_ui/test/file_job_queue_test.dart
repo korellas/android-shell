@@ -33,6 +33,28 @@ void main() {
     expect(attempts, 2);
   });
   test(
+    'pending jobs wait through disconnection and remain cancellable',
+    () async {
+      final queue = FileJobQueue();
+      addTearDown(queue.dispose);
+      final gate = Completer<void>();
+      final first = queue.add('active', '/one', (_) => gate.future);
+      final second = queue.add('next', '/two', (_) async {});
+      await Future<void>.delayed(Duration.zero);
+      queue.suspended = true;
+      final third = queue.add('picked while offline', '/three', (_) async {});
+      queue.cancel(second);
+      gate.complete();
+      await queue.drained;
+      expect(first.state, FileJobState.succeeded);
+      expect(second.state, FileJobState.cancelled);
+      expect(third.state, FileJobState.pending);
+      queue.suspended = false;
+      await queue.drained;
+      expect(third.state, FileJobState.succeeded);
+    },
+  );
+  test(
     'pending cancellation does not run and pause gates active work',
     () async {
       final queue = FileJobQueue();

@@ -1237,6 +1237,8 @@
   "@share": {
     "description": "Tilde app: Share"
   },
+  "pasteHere": "Paste here",
+  "reconnectAndRetry": "Reconnect and retry",
   "paste": "Paste",
   "@paste": {
     "description": "Tilde app: Paste"
@@ -3430,6 +3432,7 @@
   "@prefixKey": {
     "description": "Tilde app: Prefix key"
   },
+  "terminalSwipeHelp": "One finger moves the cursor with arrow keys. Use two fingers to scroll or send PgUp/PgDn.",
   "twoFingerVerticalSwipe": "Two-finger vertical swipe",
   "@twoFingerVerticalSwipe": {
     "description": "Tilde app: Two-finger vertical swipe"
@@ -3579,6 +3582,7 @@
   "@unlockWhenStartingTheApp": {
     "description": "Tilde app: Unlock when starting the app"
   },
+  "windowsHelloUnavailable": "Windows Hello is unavailable. Check this account’s PIN in Windows Settings → Accounts → Sign-in options. On a managed PC, contact your administrator.",
   "setUpAScreenLockFirst": "Set up a screen lock first",
   "@setUpAScreenLockFirst": {
     "description": "Tilde app: Set up a screen lock first"

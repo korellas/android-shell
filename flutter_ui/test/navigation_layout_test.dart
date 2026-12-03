@@ -95,26 +95,46 @@ void main() {
             image.dispose();
           });
         }
-        final refresh = find.byTooltip('새로고침');
-        expect(
-          tester.getRect(find.textContaining('개 항목').last).bottom,
-          lessThanOrEqualTo(size.height - 20),
+        final pointer = tildePointer(
+          tester.element(find.byType(FileBrowserPage)),
         );
-        final icon = find.descendant(
-          of: refresh,
-          matching: find.byIcon(Icons.refresh),
-        );
-        final color = IconTheme.of(tester.element(icon)).color;
-        final scheme = Theme.of(tester.element(icon)).colorScheme;
-        expect(color, scheme.onSurface);
-        expect(
-          tester.getRect(refresh).right,
-          lessThanOrEqualTo(size.width - 24),
-        );
-        expect(
-          tester.getRect(find.byTooltip('뒤로').last).left,
-          greaterThanOrEqualTo(24),
-        );
+        if (!pointer) {
+          final view = find.byTooltip('보기');
+          expect(
+            tester.getRect(view).right,
+            lessThanOrEqualTo(size.width - 24),
+          );
+          await tester.tap(view);
+          await tester.pumpAndSettle();
+          expect(find.textContaining('개 항목'), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.byTooltip('상위 폴더')).left,
+            greaterThanOrEqualTo(24),
+          );
+        } else {
+          final refresh = find.byTooltip('새로고침');
+          expect(
+            tester.getRect(find.textContaining('개 항목').last).bottom,
+            lessThanOrEqualTo(size.height - 20),
+          );
+          final icon = find.descendant(
+            of: refresh,
+            matching: find.byIcon(Icons.refresh),
+          );
+          final color = IconTheme.of(tester.element(icon)).color;
+          final scheme = Theme.of(tester.element(icon)).colorScheme;
+          expect(color, scheme.onSurface);
+          expect(
+            tester.getRect(refresh).right,
+            lessThanOrEqualTo(size.width - 24),
+          );
+          expect(
+            tester.getRect(find.byTooltip('뒤로').last).left,
+            greaterThanOrEqualTo(24),
+          );
+        }
         if (size.width - 48 >= 800 ||
             Theme.of(tester.element(find.byType(FileBrowserPage))).platform ==
                 TargetPlatform.windows) {
@@ -134,14 +154,18 @@ void main() {
           await tester.tap(find.text('folder'));
         }
         await tester.pumpAndSettle();
-        final back = find.byWidgetPredicate(
-          (widget) =>
-              widget is IconButton &&
-              widget.icon is Icon &&
-              widget.tooltip == '뒤로',
-        );
-        expect(tester.widget<IconButton>(back).onPressed, isNotNull);
-        await tester.tap(back);
+        if (pointer) {
+          final back = find.byWidgetPredicate(
+            (widget) =>
+                widget is IconButton &&
+                widget.icon is Icon &&
+                widget.tooltip == '뒤로',
+          );
+          expect(tester.widget<IconButton>(back).onPressed, isNotNull);
+          await tester.tap(back);
+        } else {
+          await tester.binding.handlePopRoute();
+        }
         await tester.pumpAndSettle();
         expect(find.text('note.txt'), findsOneWidget);
         await tester.tap(find.byType(BackButton));

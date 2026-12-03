@@ -1,7 +1,11 @@
 // Copyright 2026 Kenny Root
 // SPDX-License-Identifier: Apache-2.0
+import 'dart:async';
 import 'dart:io';
 import 'package:android_shell_ui/files/file_browser.dart';
+import 'package:android_shell_ui/main.dart' show AndroidShellApp, ShellHome;
+import 'package:android_shell_ui/engine.dart' show AndroidEngine;
+import 'package:android_shell_ui/files/file_preview.dart';
 import 'package:android_shell_ui/files/file_dialogs.dart';
 import 'package:android_shell_ui/files/file_drag_scope.dart';
 import 'package:android_shell_ui/ssh/app_session.dart';
@@ -19,6 +23,21 @@ import 'label_layout_test.dart' show capture;
 import 'package:android_shell_ui/l10n/strings.dart';
 
 class BrowserFiles extends FakeFiles {
+  final closed = Completer<void>();
+  final statPaths = <String>[];
+  @override
+  Future<SftpFileAttrs> stat(String path, {bool followLink = true}) {
+    statPaths.add(path);
+    return super.stat(path, followLink: followLink);
+  }
+
+  @override
+  Future<void> get done => closed.future;
+  @override
+  Future<void> close() async {
+    if (!closed.isCompleted) closed.complete();
+  }
+
   @override
   Future<String> absolute(String path) async => path == '.' ? '/home' : path;
 }
@@ -53,6 +72,75 @@ class BrowserEngine extends UiEngineFixture {
   }) async => BrowserSession(files, onChanged);
 }
 
+class PreviewEngine extends BrowserEngine {
+  PreviewEngine(super.files);
+  @override
+  Future<dynamic> query(
+    String method, [
+    Map<String, dynamic> args = const {},
+  ]) async {
+    if (method == 'file.prepareDownload') {
+      return {'path': '/unused', 'uri': 'preview.bin'};
+    }
+    if (method == 'file.finishTransfer') return null;
+    return super.query(method, args);
+  }
+}
+
+class RotatingSession extends BrowserSession {
+  RotatingSession(BrowserFiles first, this.next) : super(first, () {});
+  final BrowserFiles next;
+  int opens = 0;
+  @override
+  Future<SftpClient> openSftp() async => opens++ == 0 ? files : next;
+}
+
+class RotatingEngine extends BrowserEngine {
+  RotatingEngine(this.session) : super(session.files);
+  final RotatingSession session;
+  @override
+  Future<AppSshSession> createFileConnection(
+    int hostId, {
+    required VoidCallback onChanged,
+  }) async => session;
+}
+
+class DroppedSession extends BrowserSession {
+  DroppedSession(BrowserFiles files, this.notify) : super(files, notify);
+  final VoidCallback notify;
+  bool online = true;
+  @override
+  bool get connected => online;
+  void drop() {
+    online = false;
+    notify();
+  }
+}
+
+class OfflineEngine extends BrowserEngine {
+  OfflineEngine(super.files);
+  final picker = Completer<Map<String, dynamic>>();
+  @override
+  Future<dynamic> query(
+    String method, [
+    Map<String, dynamic> args = const {},
+  ]) async {
+    if (method == 'file.pickUpload') return picker.future;
+    return super.query(method, args);
+  }
+
+  late DroppedSession session;
+  int attempts = 0;
+  @override
+  Future<AppSshSession> createFileConnection(
+    int hostId, {
+    required VoidCallback onChanged,
+  }) async {
+    if (++attempts == 2) throw StateError('offline');
+    return session = DroppedSession(files, onChanged);
+  }
+}
+
 class ConflictFiles extends BrowserFiles {
   @override
   Future<void> link(String target, String path) async {
@@ -82,6 +170,17 @@ class InterruptedUploadFiles extends ConflictFiles {
   Future<void> link(String target, String path) async {
     disconnected = true;
     throw SftpAbortError('disconnected');
+  }
+}
+
+class StaleUploadFiles extends InterruptedUploadFiles {
+  @override
+  Future<SftpFileAttrs> stat(String path, {bool followLink = true}) async {
+    if (path.endsWith('/old.txt')) {
+      disconnected = true;
+      throw SftpAbortError('disconnected before write');
+    }
+    return super.stat(path, followLink: followLink);
   }
 }
 
@@ -140,6 +239,7 @@ void main() {
     ThemeData? theme,
     TransitionBuilder? builder,
     bool emptyDestination = false,
+    ValueChanged<FilePreview>? onPreview,
   }) async {
     files = BrowserFiles()
       ..nodes.addAll({
@@ -156,7 +256,10 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('ko'),
         home: FileBrowserPage(
-          engine: BrowserEngine(files),
+          engine: onPreview == null
+              ? BrowserEngine(files)
+              : PreviewEngine(files),
+          onPreview: onPreview,
           host: const {'id': 1, 'nickname': 'test'},
         ),
       ),
@@ -242,6 +345,108 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'touch long press starts selection and tapping another row extends it',
+    (t) async {
+      await show(t, emptyDestination: true);
+      await t.longPress(find.text('old.txt'));
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '잘라내기'), findsOneWidget);
+      expect(find.byTooltip('선택 해제'), findsOneWidget);
+      await t.tap(find.text('empty'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('2개 선택'), findsOneWidget);
+      await t.tap(find.byTooltip('old.txt 작업'));
+      await t.pumpAndSettle();
+      expect(find.text('잘라내기').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets('system back unwinds selection, search and folder history', (
+    t,
+  ) async {
+    await show(t, emptyDestination: true);
+    await t.tap(find.text('empty'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('old.txt'), findsOneWidget);
+    await t.tap(find.byTooltip('현재 폴더에서 찾기'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'old');
+    await t.longPress(find.text('old.txt'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('선택 해제'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('empty'), findsOneWidget);
+  });
+
+  testWidgets('preview download retains its original remote folder', (t) async {
+    late FilePreview preview;
+    await show(
+      t,
+      emptyDestination: true,
+      onPreview: (value) => preview = value,
+    );
+    files.nodes['/home/empty/old.txt'] = SftpFileAttrs(size: 25);
+    await t.tap(find.text('old.txt'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('empty'));
+    await t.pumpAndSettle();
+    expect(find.text('old.txt'), findsOneWidget);
+    files.statPaths.clear();
+    preview.onDownload!();
+    await t.pumpAndSettle();
+    expect(files.statPaths, ['/home/old.txt']);
+  });
+
+  testWidgets('folder download announces success and opens saved location', (
+    t,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('saved-folder-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    String? revealed;
+    await show(
+      t,
+      emptyDestination: true,
+      builder: (_, child) => FileDragScope(
+        dragBuilder: (child, _, _) => child,
+        dropBuilder: (child, _) => child,
+        chooseDirectory: () async => directory.path,
+        revealFolder: (path) async {
+          revealed = path;
+        },
+        child: child!,
+      ),
+    );
+    await t.longPress(find.text('empty'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(TextButton, '다운로드'));
+    for (var i = 0; i < 50 && find.byType(SnackBar).evaluate().isEmpty; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump();
+    }
+    await t.pump(const Duration(milliseconds: 400));
+    expect(Directory('${directory.path}/empty').existsSync(), isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.textContaining('empty'),
+      ),
+      findsOneWidget,
+    );
+    await t.tap(find.text('폴더 열기'));
+    await t.pump();
+    expect(revealed, directory.path);
+  });
+
   testWidgets('cut file can be pasted by touch into an empty folder', (
     tester,
   ) async {
@@ -259,12 +464,13 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await show(tester, emptyDestination: true);
-    await action(tester, '잘라내기');
-    await tester.tap(find.byTooltip('선택 해제'));
+    await tester.longPress(find.text('old.txt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '잘라내기'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('empty'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '붙여넣기'));
+    await tester.tap(find.text('여기에 붙여넣기'));
     await tester.pumpAndSettle();
     expect(files.nodes, contains('/home/empty/old.txt'));
     expect(files.nodes, isNot(contains('/home/old.txt')));
@@ -295,6 +501,115 @@ void main() {
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
   );
+
+  testWidgets(
+    'app reauthentication while the Android document picker is open preserves the live file route',
+    (t) async {
+      final files = BrowserFiles()
+        ..nodes['/home/report.txt'] = SftpFileAttrs(size: 2);
+      final engine = BrowserEngine(files);
+      var unlocked = true;
+      final picker = Completer<Object?>();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(AndroidEngine.channel, (call) async {
+        if (call.method == 'snapshot') {
+          return {'ready': unlocked, 'authenticated': unlocked};
+        }
+        if (call.method == 'file.pickUpload') return picker.future;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(AndroidEngine.channel, null),
+      );
+      await t.pumpWidget(AndroidShellApp(engine: engine));
+      await t.pumpAndSettle();
+      Navigator.of(t.element(find.byType(ShellHome))).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FileBrowserPage(
+            engine: engine,
+            host: const {'id': 1, 'nickname': 'test'},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final page = t.state(find.byType(FileBrowserPage));
+      await t.tap(find.byIcon(Icons.upload_outlined));
+      await t.pump();
+      unlocked = false;
+      await engine.refresh();
+      await t.pumpAndSettle();
+      expect(find.text('report.txt'), findsNothing);
+      expect(page.mounted, isTrue);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(page.mounted, isTrue);
+      unlocked = true;
+      await engine.refresh();
+      picker.complete(null);
+      await t.pumpAndSettle();
+      expect(t.state(find.byType(FileBrowserPage)), same(page));
+      expect(find.text('report.txt'), findsOneWidget);
+      // Home/screen lock after the picker result has already returned.
+      unlocked = false;
+      await engine.refresh();
+      await t.pumpAndSettle();
+      expect(find.text('report.txt'), findsNothing);
+      expect(page.mounted, isTrue);
+      await t.binding.handlePopRoute();
+      unlocked = true;
+      await engine.refresh();
+      await t.pumpAndSettle();
+      expect(t.state(find.byType(FileBrowserPage)), same(page));
+    },
+  );
+
+  for (final failsAgain in [false, true]) {
+    testWidgets(
+      'stale first upload lookup recovers once (failsAgain=$failsAgain)',
+      (t) async {
+        final temp = Directory.systemTemp.createTempSync('tilde-stale-');
+        addTearDown(() => temp.deleteSync(recursive: true));
+        final link = Link('${temp.path}/source')..createSync('target');
+        final dir = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
+        final replacement = (failsAgain ? StaleUploadFiles() : ConflictFiles())
+          ..nodes['/home'] = dir;
+        final engine = RecoveringUploadEngine(
+          StaleUploadFiles(),
+          replacement,
+          link.path,
+          keepSsh: false,
+        );
+        await t.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('ko'),
+            home: FileBrowserPage(
+              engine: engine,
+              host: const {'id': 1, 'nickname': 'test'},
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('업로드'));
+        for (var i = 0; i < 80; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump();
+          if (replacement.nodes.containsKey('/home/old.txt') ||
+              find.text('재연결 후 재시도').evaluate().isNotEmpty) {
+            break;
+          }
+        }
+        await t.pumpAndSettle();
+        expect(engine.connections, 2);
+        expect(replacement.nodes.containsKey('/home/old.txt'), !failsAgain);
+        if (failsAgain) expect(find.text('재연결 후 재시도'), findsOneWidget);
+      },
+    );
+  }
 
   for (final (removed, cancel) in [
     (false, false),
@@ -343,20 +658,28 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('work'));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, '업로드'));
+        await tester.tap(find.byTooltip('업로드'));
         await until(() => first.disconnected);
         await tester.pumpAndSettle();
         expect(engine.connections, 1);
         if (cancel) {
-          await tester.tap(find.byTooltip('다시 연결'));
+          await tester.tap(find.byTooltip('메뉴'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('다시 연결'));
           await tester.pumpAndSettle();
           expect(engine.connections, 2);
           expect(second.nodes.containsKey('/home/old.txt'), isFalse);
           expect(find.byType(RemoteFolderPicker), findsNothing);
         }
-        await tester.tap(find.byTooltip('전송 목록 펼치기'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '다시 시도'));
+        if (cancel) {
+          await tester.tap(find.byTooltip('메뉴'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('전송 목록'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(
+          find.widgetWithText(TextButton, cancel ? '다시 시도' : '재연결 후 재시도'),
+        );
         await until(() => engine.connections == 2);
         if (removed) {
           await until(
@@ -392,6 +715,164 @@ void main() {
       },
     );
   }
+  testWidgets('mobile browser opens search in place of the path', (t) async {
+    t.view.physicalSize = const Size(390, 740);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await show(t);
+    expect(t.getTopLeft(find.text('old.txt')).dy, lessThan(150));
+    expect(find.text('..'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    await t.tap(find.byTooltip('현재 폴더에서 찾기'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'missing');
+    await t.pump();
+    expect(find.text('old.txt'), findsNothing);
+    await t.tap(find.byIcon(Icons.close).last);
+    await t.pumpAndSettle();
+    expect(find.text('old.txt'), findsOneWidget);
+  });
+
+  testWidgets(
+    'narrow path shows the leaf and opens ancestors and address entry',
+    (t) async {
+      t.view.physicalSize = const Size(360, 720);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await show(t);
+      await t.tap(find.text('/home'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('원격 폴더 경로'));
+      await t.pumpAndSettle();
+      const folder =
+          '/home/projects/a-very-long-directory-name/subdirectory/app';
+      await t.enterText(find.byType(TextField), folder);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      final label = find.textContaining('…/');
+      expect(t.widget<Text>(label).data, endsWith('/app'));
+      await t.tap(label);
+      await t.pumpAndSettle();
+      expect(find.text(folder), findsOneWidget);
+      await t.tap(find.text('/home/projects'));
+      await t.pumpAndSettle();
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text && widget.semanticsLabel == '/home/projects',
+        ),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('returning to a filtered folder shows the restored query', (
+    t,
+  ) async {
+    await show(t);
+    files.nodes['/home/docs'] = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
+    await t.tap(find.byTooltip('메뉴'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('새로고침'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('현재 폴더에서 찾기'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'docs');
+    await t.pump();
+    await t.tap(find.text('docs').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('검색 지우기'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('상위 폴더'));
+    await t.pumpAndSettle();
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      'docs',
+    );
+    expect(find.text('old.txt'), findsNothing);
+  });
+
+  testWidgets('idle listing channel closure reloads current directory', (
+    t,
+  ) async {
+    final first = BrowserFiles()
+      ..nodes['/home/docs'] = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
+    final replacement = BrowserFiles()
+      ..nodes['/home/docs/recovered'] = SftpFileAttrs();
+    final session = RotatingSession(first, replacement);
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: FileBrowserPage(
+          engine: RotatingEngine(session),
+          host: const {'id': 1, 'nickname': 'test'},
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('docs'));
+    await t.pumpAndSettle();
+    await first.close();
+    await t.pumpAndSettle();
+    expect(session.opens, 2);
+    expect(find.text('recovered'), findsOneWidget);
+  });
+
+  testWidgets(
+    'file picked offline uploads to the same folder after manual recovery',
+    (t) async {
+      final temporary = Directory.systemTemp.createTempSync('tilde-picked-');
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      final source = Link('${temporary.path}/staged')..createSync('target');
+      final files = ConflictFiles()
+        ..nodes['/home/docs'] = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
+      final engine = OfflineEngine(files);
+      await t.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('ko'),
+          home: FileBrowserPage(
+            engine: engine,
+            host: const {'id': 1, 'nickname': 'test'},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('docs'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('업로드'));
+      await t.pump();
+      engine.session.drop();
+      await t.pumpAndSettle();
+      expect(engine.attempts, 2);
+      engine.picker.complete({
+        'path': source.path,
+        'name': 'com.application.xxxxx.apk',
+      });
+      await t.pumpAndSettle();
+      const target = '/home/docs/com.application.xxxxx.apk';
+      expect(files.nodes.containsKey(target), isFalse);
+      await t.tap(find.text('다시 연결'));
+      await t.pumpAndSettle();
+      expect(engine.attempts, 3);
+      for (var i = 0; i < 50 && !files.nodes.containsKey(target); i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump();
+      }
+      await t.pumpAndSettle();
+      expect(files.nodes[target]?.isSymbolicLink, isTrue);
+      expect(find.text('com.application.xxxxx.apk'), findsOneWidget);
+      expect(find.text('다시 연결'), findsNothing);
+    },
+  );
+
   for (final occupied in [false, true]) {
     testWidgets('keep both uses first available suffix, occupied=$occupied', (
       t,
@@ -419,7 +900,7 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(FilledButton, '업로드'));
+      await t.tap(find.byTooltip('업로드'));
       for (
         var i = 0;
         i < 50 &&
@@ -487,7 +968,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('새 이름.txt'), findsOneWidget);
       expect(files.allowedOverwrite, isFalse);
-      await tester.tap(find.widgetWithText(TextButton, '새 폴더'));
+      if (find.byTooltip('선택 해제').evaluate().isNotEmpty) {
+        await tester.tap(find.byTooltip('선택 해제'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byTooltip('만들기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('새 폴더'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), '새 폴더');
       await tester.tap(find.text('만들기'));

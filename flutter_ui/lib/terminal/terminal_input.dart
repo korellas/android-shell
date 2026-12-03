@@ -281,10 +281,19 @@ class TerminalInputController extends ChangeNotifier with TextInputClient {
     }
 
     final text = _textAfterSentinel(value.text);
+    final platform = defaultTargetPlatform;
+    final keepAndroidBuffer =
+        platform == TargetPlatform.android &&
+        text.isNotEmpty &&
+        !_ctrl &&
+        !_alt &&
+        !_shift &&
+        !requiresPasteConfirmation(text);
     // An IME can clear its entire buffer when canceling local preedit.
-    // An intact iOS sentinel also permits deleting the last committed character.
+    // An intact sentinel permits deleting the last committed character.
     if (text.isNotEmpty ||
-        (defaultTargetPlatform == TargetPlatform.iOS &&
+        ((platform == TargetPlatform.iOS ||
+                platform == TargetPlatform.android) &&
             !wasComposing &&
             value.text == _initialValue.text)) {
       _sendCommitted(text);
@@ -294,10 +303,11 @@ class TerminalInputController extends ChangeNotifier with TextInputClient {
         _committed.isEmpty) {
       terminal.keyInput(TerminalKey.backspace);
     }
-    if (defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.iOS) {
+    if (keepAndroidBuffer ||
+        platform == TargetPlatform.windows ||
+        platform == TargetPlatform.iOS) {
       // Native IMEs can revise inserted text between composition updates.
-      // iOS hardware input also uses selection edits without a composing range.
+      // Resetting after a commit can replay its text in the next queued update.
       _setComposing('');
     } else {
       _reset();

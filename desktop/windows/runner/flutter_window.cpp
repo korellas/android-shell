@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "flutter_window.h"
 
+#include <userconsentverifierinterop.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Security.Credentials.UI.h>
+
 #include <optional>
 #include <algorithm>
 #include <commctrl.h>
@@ -73,6 +77,30 @@ HRESULT ChooseFile(HWND owner, bool save, bool folder, const std::string& name,
   dialog->Release();
   return hr;
 }
+// A WinRT async operation resumes on the calling UI apartment.
+winrt::fire_and_forget CheckWindowsHello(
+    HWND window, bool verify, std::string reason,
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> reply) {
+  using namespace winrt::Windows::Security::Credentials::UI;
+  bool success = false;
+  try {
+    auto interop = winrt::get_activation_factory<UserConsentVerifier, ::IUserConsentVerifierInterop>();
+    if (verify) {
+      const auto prompt = winrt::to_hstring(reason);
+      using Operation = winrt::Windows::Foundation::IAsyncOperation<UserConsentVerificationResult>;
+      const auto answer = co_await winrt::capture<Operation>(
+          interop, &::IUserConsentVerifierInterop::RequestVerificationForWindowAsync,
+          window, reinterpret_cast<HSTRING>(winrt::get_abi(prompt)));
+      success = answer == UserConsentVerificationResult::Verified;
+    } else {
+      const auto status = co_await UserConsentVerifier::CheckAvailabilityAsync();
+      success = status == UserConsentVerifierAvailability::Available;
+    }
+  } catch (winrt::hresult_error const&) {
+    // Older systems can expose the WinRT class without the desktop interface.
+  }
+  if (::IsWindow(window)) reply->Success(flutter::EncodableValue(success));
+}
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -102,6 +130,17 @@ bool FlutterWindow::OnCreate() {
   files_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() == "canAuthenticate" || call.method_name() == "authenticateApp") {
+          std::string reason = "Tilde";
+          if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+            const auto it = args->find(flutter::EncodableValue("reason"));
+            if (it != args->end() && std::holds_alternative<std::string>(it->second)) {
+              reason = std::get<std::string>(it->second);
+            }
+          }
+          CheckWindowsHello(GetHandle(), call.method_name() == "authenticateApp", reason, std::move(result));
+          return;
+        }
         if (call.method_name() == "window.configure") {
           const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
           if (!args) { result->Error("window", "Expected frame configuration"); return; }

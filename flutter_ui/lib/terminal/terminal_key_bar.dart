@@ -58,6 +58,23 @@ class TerminalKeyBar extends StatefulWidget {
     'FUNCTION_KEYS',
   ];
 
+  static const labels = {
+    'UP': '↑',
+    'DOWN': '↓',
+    'SLASH': '/',
+    'COLON': ':',
+    'DASH': '-',
+    'PIPE': '|',
+    'TILDE': '~',
+    'HOME': 'Home',
+    'END': 'End',
+    'PAGE_UP': 'PgUp',
+    'PAGE_DOWN': 'PgDn',
+    'INSERT': 'Ins',
+    'DELETE': 'Del',
+    'FUNCTION_KEYS': 'F1–F12',
+  };
+
   final void Function(TerminalKey key, bool ctrl, bool alt, bool shift) onKey;
   final TerminalInputController input;
   final bool hapticFeedback;

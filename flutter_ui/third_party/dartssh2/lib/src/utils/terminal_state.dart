@@ -2,6 +2,8 @@ import 'dart:async';
 
 /// Stores the first error that makes an asynchronous component unusable.
 class TerminalState {
+  Future<void> get done => _terminated.future;
+
   bool get isTerminated => _error != null;
 
   Object get error {

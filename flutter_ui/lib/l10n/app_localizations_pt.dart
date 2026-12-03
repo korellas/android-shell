@@ -923,6 +923,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get share => 'Compartilhar';
 
   @override
+  String get pasteHere => 'Colar aqui';
+
+  @override
+  String get reconnectAndRetry => 'Reconectar e tentar novamente';
+
+  @override
   String get paste => 'Colar';
 
   @override
@@ -2513,6 +2519,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get prefixKey => 'Tecla de prefixo';
 
   @override
+  String get terminalSwipeHelp =>
+      'Deslize com um dedo para enviar teclas de seta. Use dois dedos para rolar ou enviar PgUp/PgDn.';
+
+  @override
   String get twoFingerVerticalSwipe => 'Deslizar na vertical com dois dedos';
 
   @override
@@ -2628,6 +2638,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get unlockWhenStartingTheApp => 'Exigir desbloqueio ao iniciar o app';
+
+  @override
+  String get windowsHelloUnavailable =>
+      'O Windows Hello está indisponível. Confira o PIN desta conta em Configurações do Windows → Contas → Opções de entrada. Em um computador gerenciado, fale com o administrador.';
 
   @override
   String get setUpAScreenLockFirst => 'Configure primeiro um bloqueio de tela';

@@ -27,6 +27,49 @@ void main() {
   );
 
   test(
+    'Hello can be unavailable before setup and after enabling launch lock',
+    () async {
+      var available = false;
+      WindowsPlatform launch() => WindowsPlatform(
+        file: settings,
+        supportsDeviceAuthentication: true,
+        native: (method, _) async => switch (method) {
+          'canAuthenticate' || 'authenticateApp' => available,
+          _ => throw UnsupportedError(method),
+        },
+        protect: (bytes) async => bytes,
+        unprotect: (bytes) async => bytes,
+      );
+      final first = launch();
+      Future<Map> snapshot(WindowsPlatform app) async =>
+          await app.call('snapshot', {}) as Map;
+      expect((await snapshot(first))['ready'], true);
+      expect((await snapshot(first))['preferences']['canAuthenticate'], false);
+      await first.call('settings.update', {
+        'key': 'authOnLaunch',
+        'value': true,
+      });
+      expect(
+        (await snapshot(first))['preferences']['authOnLaunch'],
+        isNot(true),
+      );
+      available = true;
+      await first.call('settings.update', {
+        'key': 'authOnLaunch',
+        'value': true,
+      });
+      available = false;
+      final next = launch();
+      expect((await snapshot(next))['ready'], false);
+      expect(await next.call('authenticateApp', {}), false);
+      expect((await snapshot(next))['ready'], false);
+      available = true;
+      expect(await next.call('authenticateApp', {}), true);
+      expect((await snapshot(next))['ready'], true);
+    },
+  );
+
+  test(
     'persists host credentials protected and reopens the shared connection contract',
     () async {
       final platform = create();

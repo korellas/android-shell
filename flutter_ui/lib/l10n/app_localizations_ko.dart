@@ -895,6 +895,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get share => '공유';
 
   @override
+  String get pasteHere => '여기에 붙여넣기';
+
+  @override
+  String get reconnectAndRetry => '재연결 후 재시도';
+
+  @override
   String get paste => '붙여넣기';
 
   @override
@@ -2413,6 +2419,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get prefixKey => '접두키';
 
   @override
+  String get terminalSwipeHelp =>
+      '한 손가락으로 밀면 방향키가 입력됩니다. 스크롤하거나 PgUp/PgDn을 보내려면 두 손가락으로 미세요.';
+
+  @override
   String get twoFingerVerticalSwipe => '두 손가락으로 위아래로 밀면';
 
   @override
@@ -2521,6 +2531,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get unlockWhenStartingTheApp => '앱 실행 시 잠금 해제';
+
+  @override
+  String get windowsHelloUnavailable =>
+      'Windows Hello를 사용할 수 없습니다. Windows 설정 → 계정 → 로그인 옵션에서 이 계정의 PIN을 확인하세요. 조직에서 관리하는 PC는 관리자에게 문의하세요.';
 
   @override
   String get setUpAScreenLockFirst => '화면 잠금을 먼저 설정하세요';

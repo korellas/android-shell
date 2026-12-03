@@ -917,6 +917,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get share => 'Share';
 
   @override
+  String get pasteHere => 'Paste here';
+
+  @override
+  String get reconnectAndRetry => 'Reconnect and retry';
+
+  @override
   String get paste => 'Paste';
 
   @override
@@ -2491,6 +2497,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get prefixKey => 'Prefix key';
 
   @override
+  String get terminalSwipeHelp =>
+      'One finger moves the cursor with arrow keys. Use two fingers to scroll or send PgUp/PgDn.';
+
+  @override
   String get twoFingerVerticalSwipe => 'Two-finger vertical swipe';
 
   @override
@@ -2604,6 +2614,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unlockWhenStartingTheApp => 'Unlock when starting the app';
+
+  @override
+  String get windowsHelloUnavailable =>
+      'Windows Hello is unavailable. Check this account’s PIN in Windows Settings → Accounts → Sign-in options. On a managed PC, contact your administrator.';
 
   @override
   String get setUpAScreenLockFirst => 'Set up a screen lock first';

@@ -894,6 +894,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get share => '共有';
 
   @override
+  String get pasteHere => 'ここに貼り付け';
+
+  @override
+  String get reconnectAndRetry => '再接続して再試行';
+
+  @override
   String get paste => '貼り付け';
 
   @override
@@ -2413,6 +2419,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get prefixKey => 'プレフィックスキー';
 
   @override
+  String get terminalSwipeHelp =>
+      '1本指のスワイプは矢印キーを送信します。スクロールまたは PgUp/PgDn には2本指を使います。';
+
+  @override
   String get twoFingerVerticalSwipe => '2本指で縦にスワイプ';
 
   @override
@@ -2521,6 +2531,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get unlockWhenStartingTheApp => 'アプリ起動時にロック解除を求める';
+
+  @override
+  String get windowsHelloUnavailable =>
+      'Windows Hello を使用できません。Windows の設定 → アカウント → サインイン オプションでこのアカウントの PIN を確認してください。管理対象 PC は管理者にお問い合わせください。';
 
   @override
   String get setUpAScreenLockFirst => '先に画面ロックを設定してください';
