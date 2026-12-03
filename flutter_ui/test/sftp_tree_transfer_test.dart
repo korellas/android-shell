@@ -43,6 +43,12 @@ class InterruptedFileChannel extends FakeFiles {
   Future<void> close() async {}
 }
 
+class LostCleanupChannel extends TreeFiles {
+  @override
+  Future<void> remove(String path) async =>
+      throw SftpAbortError('listing channel closed');
+}
+
 void main() {
   late Directory temporary;
   late TreeFiles files;
@@ -126,6 +132,40 @@ void main() {
     );
   }
 
+  test(
+    'failed staging cleanup reports the upload failure and the leftover path',
+    () async {
+      final source = await File('${temporary.path}/source').writeAsBytes([1]);
+      final job = FileJob('upload', '/target.apk', (_) async {}, {});
+      final transfer = SftpTreeTransfer(
+        LostCleanupChannel(),
+        () async => InterruptedFileChannel(),
+      );
+      await expectLater(
+        transfer.run(
+          await transfer.planUpload(source.path, job.target, job.control),
+          upload: true,
+          job: job,
+          resolve: (_, _) async => null,
+          changed: () {},
+        ),
+        throwsA(
+          isA<FileSystemException>()
+              .having(
+                (e) => e.message,
+                'original failure',
+                contains('lost reply to remote open'),
+              )
+              .having(
+                (e) => e.message,
+                'cleanup failure',
+                contains('listing channel closed'),
+              )
+              .having((e) => e.path, 'staged path', endsWith('.part')),
+        ),
+      );
+    },
+  );
   test('link upload uses target content and stages before rename', () async {
     final job = FileJob('link', '/target/link', (_) async {}, {});
     await tree.run(

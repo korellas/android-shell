@@ -20,6 +20,7 @@ package org.connectbot.flutter
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.connectbot.R
 import java.io.File
@@ -38,9 +39,16 @@ private fun AndroidShellEngine.newTransferFile(): File {
     return File.createTempFile("transfer-", ".part", directory)
 }
 
+private suspend fun AndroidShellEngine.awaitPickerUnlock() {
+    if (activity.appState.authOnLaunchEnabled) {
+        activity.appState.isAuthenticated.first { it }
+    }
+}
+
 internal suspend fun AndroidShellEngine.fileTransferOperation(method: String, args: Wire): Any? = when (method) {
     "file.pickUpload" -> {
         val uri = withContext(activity.dispatchers.main) { activity.pickDocument(arrayOf("*/*")) }
+        awaitPickerUnlock()
         if (uri == null) {
             null
         } else {
@@ -66,6 +74,7 @@ internal suspend fun AndroidShellEngine.fileTransferOperation(method: String, ar
 
     "file.prepareDownload" -> {
         val uri = withContext(activity.dispatchers.main) { activity.createDocument(args.text("name")) }
+        awaitPickerUnlock()
         if (uri == null) {
             null
         } else {

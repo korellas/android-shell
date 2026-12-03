@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:android_shell_ui/files/file_browser.dart';
+import 'package:android_shell_ui/main.dart' show AndroidShellApp, ShellHome;
+import 'package:android_shell_ui/engine.dart' show AndroidEngine;
 import 'package:android_shell_ui/files/file_preview.dart';
 import 'package:android_shell_ui/files/file_dialogs.dart';
 import 'package:android_shell_ui/files/file_drag_scope.dart';
@@ -498,6 +500,57 @@ void main() {
       expect(reads, 1);
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'app reauthentication while the Android document picker is open preserves the live file route',
+    (t) async {
+      final files = BrowserFiles()
+        ..nodes['/home/report.txt'] = SftpFileAttrs(size: 2);
+      final engine = BrowserEngine(files);
+      var unlocked = true;
+      final picker = Completer<Object?>();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(AndroidEngine.channel, (call) async {
+        if (call.method == 'snapshot') {
+          return {'ready': unlocked, 'authenticated': unlocked};
+        }
+        if (call.method == 'file.pickUpload') return picker.future;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(AndroidEngine.channel, null),
+      );
+      await t.pumpWidget(AndroidShellApp(engine: engine));
+      await t.pumpAndSettle();
+      Navigator.of(t.element(find.byType(ShellHome))).push(
+        MaterialPageRoute<void>(
+          builder: (_) => FileBrowserPage(
+            engine: engine,
+            host: const {'id': 1, 'nickname': 'test'},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final page = t.state(find.byType(FileBrowserPage));
+      await t.tap(find.byIcon(Icons.upload_outlined));
+      await t.pump();
+      unlocked = false;
+      await engine.refresh();
+      await t.pumpAndSettle();
+      expect(find.text('report.txt'), findsNothing);
+      expect(page.mounted, isTrue);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(page.mounted, isTrue);
+      unlocked = true;
+      await engine.refresh();
+      picker.complete(null);
+      await t.pumpAndSettle();
+      expect(t.state(find.byType(FileBrowserPage)), same(page));
+      expect(find.text('report.txt'), findsOneWidget);
+    },
   );
 
   for (final failsAgain in [false, true]) {

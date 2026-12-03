@@ -94,6 +94,25 @@ class AndroidEngine extends ChangeNotifier {
   AppSshSession? sshSession(int id) =>
       _sessions[id] is AppSshSession ? _sessions[id] as AppSshSession : null;
 
+  int _pendingFileDocuments = 0;
+  bool get choosingFileDocument => _pendingFileDocuments > 0;
+
+  Future<dynamic> chooseFileDocument(
+    String method, [
+    EngineRecord args = const {},
+  ]) async {
+    _pendingFileDocuments++;
+    try {
+      return await query(method, args);
+    } finally {
+      try {
+        if (!isDisposed && state['authenticated'] == false) await refresh();
+      } finally {
+        _pendingFileDocuments--;
+      }
+    }
+  }
+
   Future<AppSshSession> createFileConnection(
     int hostId, {
     required VoidCallback onChanged,

@@ -1091,7 +1091,9 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   Future<void> _pickUpload() async {
     final target = _path;
     try {
-      final staged = row(await widget.engine.query('file.pickUpload'));
+      final staged = row(
+        await widget.engine.chooseFileDocument('file.pickUpload'),
+      );
       if (staged['path'] is! String) return;
       _staged.add(staged);
       await _uploadPaths(
@@ -1137,7 +1139,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       final source = remoteChild(sourceDirectory, entry.filename);
       try {
         Future<Map<String, dynamic>> prepare() async => row(
-          await widget.engine.query('file.prepareDownload', {
+          await widget.engine.chooseFileDocument('file.prepareDownload', {
             'name': entry.filename,
           }),
         );
