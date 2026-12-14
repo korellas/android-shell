@@ -3,6 +3,7 @@
 
 import 'package:xterm2/xterm.dart';
 import 'terminal_input.dart';
+import 'terminal_links.dart';
 import '../l10n/strings.dart';
 
 typedef TerminalPlatformCall =
@@ -59,15 +60,6 @@ class TerminalSessionOperations {
           };
   }
 
-  // Same bounded URL syntax as TerminalLine.URL_REGEX and trimDetectedUrl.
-  static final _urls = RegExp(
-    r'(?:https?://|ftp://)[^\s<>"{}|\\^`\[\]]+'
-    r'|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+'
-    r'(?:com|org|net|edu|gov|io|dev|co|uk|de|fr|jp|ru|br|au|us|info|biz|me|tv)'
-    r'(?![a-zA-Z0-9-]|\.[a-zA-Z0-9])(?::\d{1,5})?'
-    r'(?:/[^\s<>"{}|\\^`\[\]]*)?'
-    r'|(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}(?:/[^\s<>"{}|\\^`\[\]]*)?',
-  );
   static List<String> scanUrls(Terminal terminal) {
     final buffer = terminal.buffer;
     final text = buffer.getText(
@@ -76,24 +68,7 @@ class TerminalSessionOperations {
         CellOffset(terminal.viewWidth, buffer.height - 1),
       ),
     );
-    return _urls
-        .allMatches(text)
-        .map((match) {
-          var url = match.group(0)!;
-          while (url.isNotEmpty) {
-            final last = url[url.length - 1];
-            final unbalanced =
-                (last == ')' &&
-                    '('.allMatches(url).length < ')'.allMatches(url).length) ||
-                (last == ']' &&
-                    '['.allMatches(url).length < ']'.allMatches(url).length);
-            if (!'.,;:!'.contains(last) && !unbalanced) break;
-            url = url.substring(0, url.length - 1);
-          }
-          return url;
-        })
-        .toSet()
-        .toList();
+    return terminalLinks(text).map((link) => link.$2).toSet().toList();
   }
 }
 

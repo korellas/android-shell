@@ -6,6 +6,8 @@ import '../main.dart' show showErrorDetails;
 import '../tilde_design.dart';
 import '../tilde_controls.dart';
 import 'file_job_queue.dart';
+import 'sftp_file_operations.dart';
+import 'package:dartssh2/dartssh2.dart' show SftpStatusCode, SftpStatusError;
 import 'transfer_progress.dart';
 import 'transfer.dart';
 import '../l10n/strings.dart';
@@ -224,7 +226,9 @@ class _FileQueuePanelState extends State<FileQueuePanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                job.label,
+                job.deletion != null && job.state == FileJobState.failed
+                    ? context.l10n.delete
+                    : job.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600),
@@ -239,7 +243,11 @@ class _FileQueuePanelState extends State<FileQueuePanel> {
             ],
           );
           final status = Text(
-            job.error == null ? state : fileFailureSummary(job.error!),
+            job.error == null
+                ? state
+                : job.deletion != null
+                ? context.l10n.deleteInterrupted
+                : fileFailureSummary(job.error!),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -458,4 +466,121 @@ class _FileQueuePanelState extends State<FileQueuePanel> {
       );
     },
   );
+}
+
+class FileDeleteReview extends StatelessWidget {
+  const FileDeleteReview({super.key, required this.job});
+  final FileJob job;
+  @override
+  Widget build(BuildContext context) {
+    final plan = job.deletion!;
+    final strings = context.l10n;
+    final colors = Theme.of(context).colorScheme;
+    final denied =
+        job.error is SftpStatusError &&
+        (job.error! as SftpStatusError).code == SftpStatusCode.permissionDenied;
+    final entries = plan.status.entries.toList();
+    final changed = entries.any(
+      (e) => e.value == DeleteStatus.added || e.value == DeleteStatus.changed,
+    );
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              changed ? strings.deleteFolderChanged : strings.deleteInterrupted,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 10),
+            if (job.error != null)
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (denied || changed)
+                    Text(
+                      denied
+                          ? strings.deletePermissionSummary
+                          : strings.deleteInterrupted,
+                    ),
+                  TextButton(
+                    onPressed: () => showErrorDetails(
+                      context,
+                      job.error!,
+                      target: plan.failedPath,
+                      summary: strings.deleteInterrupted,
+                    ),
+                    child: Text(strings.details),
+                  ),
+                ],
+              ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: entries.length,
+                itemBuilder: (c, i) {
+                  final item = entries[i];
+                  final (icon, color, label) = switch (item.value) {
+                    DeleteStatus.deleted => (
+                      Icons.check_circle_outline,
+                      colors.primary,
+                      strings.deleteDone,
+                    ),
+                    DeleteStatus.failed => (
+                      Icons.error_outline,
+                      colors.error,
+                      denied ? strings.deletePermission : strings.failed2,
+                    ),
+                    DeleteStatus.remaining => (
+                      Icons.schedule,
+                      colors.onSurfaceVariant,
+                      strings.deletePending,
+                    ),
+                    DeleteStatus.added => (
+                      Icons.insert_drive_file_outlined,
+                      colors.onSurfaceVariant,
+                      strings.newFile,
+                    ),
+                    DeleteStatus.changed => (
+                      Icons.remove_circle_outline,
+                      colors.onSurfaceVariant,
+                      strings.deleteChanged,
+                    ),
+                  };
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(icon, color: color),
+                    title: tildePathText(
+                      item.key,
+                      style: Theme.of(c).textTheme.bodySmall,
+                    ),
+                    trailing: Text(
+                      label,
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 13,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (plan.remaining > 0)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(strings.deleteRemaining(plan.remaining.toString())),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(strings.stopDeleting),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

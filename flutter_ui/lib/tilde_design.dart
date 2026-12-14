@@ -649,11 +649,12 @@ Future<T?> showTildeSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool isScrollControlled = false,
+  bool? useDialog,
   bool useSafeArea = true,
   bool showDragHandle = true,
   double maxWidth = 440,
 }) {
-  if (!tildePointer(context)) {
+  if (!(useDialog ?? tildePointer(context))) {
     return showModalBottomSheet<T>(
       context: context,
       builder: builder,

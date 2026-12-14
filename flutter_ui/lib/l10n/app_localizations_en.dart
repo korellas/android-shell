@@ -1944,7 +1944,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String utf8LineBytes(String arg0, String arg1, String arg2) {
-    return ' · UTF-8$arg0 · $arg1 lines · $arg2 B';
+    return 'UTF-8$arg0 · $arg1 lines · $arg2 B';
   }
 
   @override
@@ -3134,4 +3134,75 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openInBrowser => 'Open in browser';
+
+  @override
+  String get unsavedChanges => 'Unsaved changes';
+
+  @override
+  String get newSameHostTerminal => 'New terminal on this server';
+
+  @override
+  String get findOutput => 'Find in output';
+
+  @override
+  String get previousMatch => 'Previous match';
+
+  @override
+  String get nextMatch => 'Next match';
+
+  @override
+  String get keyLeft => 'Left';
+
+  @override
+  String get keyRight => 'Right';
+
+  @override
+  String get forwardingActive => 'Forwarding active';
+
+  @override
+  String get needsSavedSsh => 'File transfer requires a saved SSH host.';
+
+  @override
+  String get downloadSingleOnly =>
+      'This device can download one file at a time.';
+
+  @override
+  String fileDeleteSkipped(String arg0, String arg1) {
+    return 'Deleted $arg0 · Kept $arg1';
+  }
+
+  @override
+  String get deleteInterrupted => 'Deletion interrupted';
+
+  @override
+  String get deleteFolderChanged => 'Folder contents changed';
+
+  @override
+  String get deletePermissionSummary =>
+      'One item could not be deleted due to missing permissions.';
+
+  @override
+  String get deleteDone => 'Deleted';
+
+  @override
+  String get deletePermission => 'Permission denied';
+
+  @override
+  String get deletePending => 'Remaining';
+
+  @override
+  String get deleteChanged => 'Changed';
+
+  @override
+  String deleteRemaining(String arg0) {
+    return 'Retry deletion ($arg0)';
+  }
+
+  @override
+  String get stopDeleting => 'Stop';
+
+  @override
+  String copyNeedsSpace(String arg0, String arg1) {
+    return 'Not enough temporary space. Required $arg0, available $arg1.';
+  }
 }

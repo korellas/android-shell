@@ -7,6 +7,7 @@ import 'windows_window_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'console.dart';
+import 'terminal/terminal_pane.dart';
 import 'editors.dart';
 import 'engine.dart';
 import 'files/file_browser.dart';
@@ -359,7 +360,9 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
           .list('sessions')
           .where((s) => s['id'] == tab.sessionId)
           .firstOrNull;
-      if (session?['open'] == true &&
+      if ((session?['open'] == true ||
+              session?['connected'] == true ||
+              session?['connecting'] == true) &&
           !await confirm(
             context,
             contextStrings.disconnectAndCloseTab,
@@ -403,7 +406,11 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     final anchorStrings = anchor.l10n;
     final connected = engine
         .list('sessions')
-        .any((s) => s['hostId'] == host['id'] && s['open'] == true);
+        .any(
+          (s) =>
+              s['hostId'] == host['id'] &&
+              (s['open'] == true || s['connected'] == true),
+        );
     final action = await TildeItemMenu.show<String>(
       anchor,
       title: '${host['nickname']}',
@@ -546,6 +553,10 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 
   Future<void> _newTab() async {
+    if (active.kind == _TabKind.terminal && _console.currentState != null) {
+      await _console.currentState!.newTerminal();
+      return;
+    }
     await _select(_tabs.first);
     if (!mounted || _pageOpen) return;
     setState(() => _showSidebar = true);
@@ -558,6 +569,15 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     }
     if (event is! KeyDownEvent || _pageOpen) return KeyEventResult.ignored;
     final key = event.logicalKey, kb = HardwareKeyboard.instance;
+    if (FocusManager.instance.primaryFocus?.context
+                ?.findAncestorStateOfType<TerminalPaneState>() !=
+            null &&
+        (key == LogicalKeyboardKey.f11 ||
+            (kb.isControlPressed &&
+                (key == LogicalKeyboardKey.keyB ||
+                    key == LogicalKeyboardKey.keyK)))) {
+      return KeyEventResult.ignored;
+    }
     if (kb.isControlPressed && key == LogicalKeyboardKey.keyB) {
       setState(
         () => _showSidebar =
@@ -991,7 +1011,13 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                   ],
                 ),
               ),
-              button(context.l10n.newTabCtrlShiftT, Icons.add, () => _newTab()),
+              button(
+                active.kind == _TabKind.terminal
+                    ? context.l10n.newSameHostTerminal
+                    : context.l10n.newTabCtrlShiftT,
+                Icons.add,
+                _newTab,
+              ),
               if (active.kind == _TabKind.terminal)
                 Builder(
                   builder: (anchor) => button(
@@ -1260,6 +1286,8 @@ class HostSummary extends StatelessWidget {
                           ? context.l10n.connected
                           : sessions[i]['connecting'] == true
                           ? context.l10n.connecting
+                          : sessions[i]['connected'] == true
+                          ? context.l10n.forwardingActive
                           : context.l10n.disconnected,
                     ),
                     trailing: TextButton(

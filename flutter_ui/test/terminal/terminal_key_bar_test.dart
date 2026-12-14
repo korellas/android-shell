@@ -39,6 +39,30 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Pretendard-Medium.ttf'));
     await font.load();
   });
+  testWidgets('new arrows send horizontal keys in the existing bar', (t) async {
+    final keys = <TerminalKey>[];
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('ko'),
+        home: Scaffold(
+          body: TerminalKeyBar(
+            input: input,
+            onKey: (k, _, _, _) => keys.add(k),
+            onToggleKeyboard: () {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      t.getSize(find.byKey(const ValueKey('terminal-keycap-←'))).width,
+      38,
+    );
+    await t.tap(find.byTooltip('왼쪽으로'));
+    await t.tap(find.byTooltip('오른쪽으로'));
+    expect(keys, [TerminalKey.arrowLeft, TerminalKey.arrowRight]);
+  });
   testWidgets('navigation tooltips follow the Korean locale', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

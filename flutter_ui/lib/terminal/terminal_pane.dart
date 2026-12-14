@@ -131,6 +131,7 @@ class TerminalPaneState extends State<TerminalPane> {
 
   void _interaction({bool scrolling = false}) {
     _keyHideTimer?.cancel();
+    if (_searching) return;
     if (!_keysVisible) setState(() => _keysVisible = true);
     if (!widget.alwaysVisibleKeys && !scrolling) {
       _keyHideTimer = Timer(widget.keyHideDelay, () {
@@ -139,7 +140,215 @@ class TerminalPaneState extends State<TerminalPane> {
     }
   }
 
+  double? searchInset;
+  double _originalOffset = 0;
+  final _findFocus = FocusNode();
+  final _query = TextEditingController();
+  Timer? _findDelay;
+  bool get _searching => searchInset != null;
+
+  void openSearch() {
+    if (!_searching) {
+      _keyHideTimer?.cancel();
+      _originalOffset = _scroll.hasClients ? _scroll.offset : 0;
+      setState(() => searchInset = MediaQuery.viewInsetsOf(context).bottom);
+    }
+    _findFocus.requestFocus();
+  }
+
+  void _closeSearch() {
+    _findDelay?.cancel();
+    _query.clear();
+    _clearMatches(widget.controller);
+    _findFocus.unfocus();
+    setState(() => searchInset = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _searching) return;
+      if (widget.enabled) widget.input.requestKeyboard();
+      if (_keysVisible) _interaction();
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(
+          _originalOffset.clamp(
+            _scroll.position.minScrollExtent,
+            _scroll.position.maxScrollExtent,
+          ),
+        );
+      }
+    });
+  }
+
+  // xterm uses one foreground override for every search hit. Only the
+  // current hit needs recoloring, so leave other matches as backgrounds.
+  final _otherHits = <TerminalHighlight?>[];
+  int _current = -1;
+
+  void _clearMatches(TerminalController controller) {
+    controller.clearSearchHighlights();
+    for (final hit in _otherHits) {
+      hit?.dispose();
+    }
+    _otherHits.clear();
+    _current = -1;
+  }
+
+  TerminalHighlight _background(BufferRangeLine range) {
+    final buffer = widget.terminal.buffer;
+    return widget.controller.highlight(
+      p1: buffer.createAnchorFromOffset(range.begin),
+      p2: buffer.createAnchorFromOffset(range.end),
+      color: widget.theme.searchHitBackground,
+    );
+  }
+
+  void _find() {
+    _findDelay?.cancel();
+    _clearMatches(widget.controller);
+    final matches = widget.terminal.search(_query.text);
+    if (matches.isNotEmpty) {
+      _current = 0;
+      _otherHits.add(null);
+      for (final m in matches.skip(1)) {
+        _otherHits.add(_background(m.range));
+      }
+      widget.controller.setSearchHighlights(widget.terminal.buffer, [
+        matches.first.range,
+      ]);
+    }
+    setState(() {});
+    _revealHit();
+  }
+
+  void _stepHit(int delta) {
+    if (_findDelay?.isActive == true) {
+      _find();
+      return;
+    }
+    if (_otherHits.length < 2) return;
+    final index = (_current + delta) % _otherHits.length;
+    final buffer = widget.terminal.buffer;
+    final hit = _otherHits[index]!;
+    final target = hit.rangeFor(buffer);
+    final current = widget.controller.searchHighlights.firstOrNull?.rangeFor(
+      buffer,
+    );
+    if (target is! BufferRangeLine || current == null) {
+      _find();
+      return;
+    }
+    _otherHits[_current] = _background(current);
+    widget.controller.setSearchHighlights(buffer, [target]);
+    hit.dispose();
+    _otherHits[index] = null;
+    setState(() => _current = index);
+    _revealHit();
+  }
+
+  void _revealHit() {
+    final index = widget.controller.currentSearchHighlight;
+    if (index < 0 || !_scroll.hasClients) return;
+    final match = widget.controller.searchHighlights[index].rangeFor(
+      widget.terminal.buffer,
+    );
+    final render = _terminalKey.currentState?.renderTerminal;
+    if (render == null || match == null) return;
+    final position = _scroll.position;
+    final top = widget.padding.top + match.begin.y * render.lineHeight;
+    final visible = position.viewportDimension - _barOffset - 44;
+    if (top < position.pixels ||
+        top + render.lineHeight > position.pixels + visible) {
+      _scroll.jumpTo(
+        (top - visible / 2).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    }
+  }
+
+  double get _barOffset =>
+      math.max(0, MediaQuery.viewInsetsOf(context).bottom - (searchInset ?? 0));
+
+  Widget _searchBar(BuildContext context) {
+    final l = context.l10n;
+    final count = _otherHits.length;
+    final current = _current + 1;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _closeSearch,
+          const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
+              _stepHit(-1),
+        },
+        child: Row(
+          children: [
+            const SizedBox(width: 10),
+            const Icon(Icons.search, size: 19),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _query,
+                focusNode: _findFocus,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.search,
+                onEditingComplete: () {},
+                onSubmitted: (_) => _stepHit(1),
+                onChanged: (_) {
+                  _findDelay?.cancel();
+                  _findDelay = Timer(const Duration(milliseconds: 100), _find);
+                },
+                style: const TextStyle(fontSize: 15),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: l.findOutput,
+                  filled: false,
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$current/$count',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            for (final (icon, label, step) in [
+              (Icons.keyboard_arrow_up, l.previousMatch, -1),
+              (Icons.keyboard_arrow_down, l.nextMatch, 1),
+              (Icons.close, l.close2, 0),
+            ])
+              SizedBox.square(
+                dimension: 44,
+                child: IconButton(
+                  tooltip: label,
+                  icon: Icon(icon, size: 21),
+                  onPressed: step == 0
+                      ? _closeSearch
+                      : count == 0
+                      ? null
+                      : () => _stepHit(step),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   KeyEventResult _keyEvent(FocusNode node, KeyEvent event) {
+    if (_searching) return KeyEventResult.handled;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.keyF &&
+        HardwareKeyboard.instance.isControlPressed &&
+        HardwareKeyboard.instance.isShiftPressed) {
+      openSearch();
+      return KeyEventResult.handled;
+    }
     _interaction();
     final result = widget.onKeyEvent?.call(node, event);
     if (result != null && result != KeyEventResult.ignored) return result;
@@ -179,6 +388,14 @@ class TerminalPaneState extends State<TerminalPane> {
   @override
   void didUpdateWidget(TerminalPane oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_searching &&
+        (oldWidget.terminal != widget.terminal ||
+            oldWidget.controller != widget.controller)) {
+      _findDelay?.cancel();
+      _clearMatches(oldWidget.controller);
+      _query.clear();
+      searchInset = null;
+    }
     if (!identical(oldWidget.input, widget.input)) {
       oldWidget.input.removePasteGuard(this);
       widget.input.installPasteGuard(this, _confirmPaste);
@@ -438,12 +655,31 @@ class TerminalPaneState extends State<TerminalPane> {
   void dispose() {
     _keyHideTimer?.cancel();
     widget.input.removePasteGuard(this);
+    _findDelay?.cancel();
+    if (_searching) _clearMatches(widget.controller);
+    _query.dispose();
+    _findFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ExcludeFocus(excluding: _searching, child: _body(context)),
+      if (_searching)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: _barOffset,
+          height: 44,
+          child: _searchBar(context),
+        ),
+    ],
+  );
+
+  Widget _body(BuildContext context) => Column(
     children: [
       Expanded(
         child: TerminalActions(
@@ -560,24 +796,30 @@ class TerminalPaneState extends State<TerminalPane> {
         Visibility(
           visible: widget.enabled && (_keysVisible || widget.alwaysVisibleKeys),
           maintainState: true,
-          child: TerminalKeyBar(
-            key: ObjectKey(widget.input),
-            input: widget.input,
-            hapticFeedback: widget.hapticFeedback,
-            showKeyboardToggle: widget.showKeyboardToggle,
-            enabled: widget.enabled,
-            onToggleKeyboard: () {
-              _interaction();
-              toggleKeyboard();
-            },
-            order: widget.keyOrder ?? TerminalKeyBar.defaultOrder,
-            hidden: widget.hiddenKeys,
-            keyHeight: widget.keyHeight,
-            groupFunctionKeys: widget.groupFunctionKeys,
-            onKey: (key, ctrl, alt, shift) {
-              _interaction();
-              widget.input.sendKey(key, ctrl: ctrl, alt: alt, shift: shift);
-            },
+          child: Visibility(
+            visible: !_searching,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: TerminalKeyBar(
+              key: ObjectKey(widget.input),
+              input: widget.input,
+              hapticFeedback: widget.hapticFeedback,
+              showKeyboardToggle: widget.showKeyboardToggle,
+              enabled: widget.enabled,
+              onToggleKeyboard: () {
+                _interaction();
+                toggleKeyboard();
+              },
+              order: widget.keyOrder ?? TerminalKeyBar.defaultOrder,
+              hidden: widget.hiddenKeys,
+              keyHeight: widget.keyHeight,
+              groupFunctionKeys: widget.groupFunctionKeys,
+              onKey: (key, ctrl, alt, shift) {
+                _interaction();
+                widget.input.sendKey(key, ctrl: ctrl, alt: alt, shift: shift);
+              },
+            ),
           ),
         ),
     ],

@@ -44,6 +44,8 @@ class TerminalKeyBar extends StatefulWidget {
   static const defaultOrder = [
     'UP',
     'DOWN',
+    'LEFT',
+    'RIGHT',
     'SLASH',
     'COLON',
     'DASH',
@@ -297,6 +299,8 @@ class _TerminalKeyBarState extends State<TerminalKeyBar> {
     }
     final entry = switch (id) {
       'UP' => ('↑', context.l10n.keyUp, TerminalKey.arrowUp),
+      'LEFT' => ('←', context.l10n.keyLeft, TerminalKey.arrowLeft),
+      'RIGHT' => ('→', context.l10n.keyRight, TerminalKey.arrowRight),
       'DOWN' => ('↓', context.l10n.keyDown, TerminalKey.arrowDown),
       'HOME' => ('Home', context.l10n.keyHome, TerminalKey.home),
       'END' => ('End', context.l10n.keyEnd, TerminalKey.end),
@@ -309,7 +313,11 @@ class _TerminalKeyBarState extends State<TerminalKeyBar> {
     if (entry == null) return null;
     return Tooltip(
       message: entry.$2,
-      child: _button(entry.$1, () => _send(entry.$3)),
+      child: _button(
+        entry.$1,
+        () => _send(entry.$3),
+        width: const {'LEFT', 'RIGHT', 'UP', 'DOWN'}.contains(id) ? 38 : 44,
+      ),
     );
   }
 

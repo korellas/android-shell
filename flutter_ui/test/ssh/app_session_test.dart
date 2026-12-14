@@ -393,14 +393,25 @@ void main() {
     },
   );
   test(
-    'scans URLs with native bounded syntax and punctuation trimming',
+    'only remote directory hints for this host set the file browser path',
+    () async {
+      session = create();
+      await session.connect();
+      session.terminal.write('\x1b]7;file://localhost/home/my%20dir\x07');
+      expect(session.record['currentDirectory'], '/home/my dir');
+      session.terminal.write('\x1b]7;file://other/home\x07');
+      expect(session.record.containsKey('currentDirectory'), isFalse);
+    },
+  );
+  test(
+    'scans URLs with shared terminal syntax and punctuation trimming',
     () async {
       session = create();
       await session.connect();
       transports.single.onOutput(
         Uint8List.fromList(
           utf8.encode(
-            'https://example.org/a. example.org 127.0.0.1:8080/path!',
+            'https://example.org/a. example.org 127.0.0.1:8080/path! (test.example:8080/a).',
           ),
         ),
       );
@@ -408,6 +419,7 @@ void main() {
         'https://example.org/a',
         'example.org',
         '127.0.0.1:8080/path',
+        'test.example:8080/a',
       ]);
     },
   );

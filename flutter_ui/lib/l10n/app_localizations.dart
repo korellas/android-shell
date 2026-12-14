@@ -3423,10 +3423,10 @@ abstract class AppLocalizations {
   /// **'Could not save {arg0}'**
   String couldNotSave2(String arg0);
 
-  /// Tilde app:  · UTF-8{arg0} · {arg1} lines · {arg2} B
+  /// Tilde app: UTF-8{arg0} · {arg1} lines · {arg2} B
   ///
   /// In en, this message translates to:
-  /// **' · UTF-8{arg0} · {arg1} lines · {arg2} B'**
+  /// **'UTF-8{arg0} · {arg1} lines · {arg2} B'**
   String utf8LineBytes(String arg0, String arg1, String arg2);
 
   /// Tilde app: Unsupported file type.
@@ -5510,6 +5510,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open in browser'**
   String get openInBrowser;
+
+  /// Tilde file browser and terminal: Unsaved changes
+  ///
+  /// In en, this message translates to:
+  /// **'Unsaved changes'**
+  String get unsavedChanges;
+
+  /// Tilde file browser and terminal: New terminal on this server
+  ///
+  /// In en, this message translates to:
+  /// **'New terminal on this server'**
+  String get newSameHostTerminal;
+
+  /// Tilde file browser and terminal: Find in output
+  ///
+  /// In en, this message translates to:
+  /// **'Find in output'**
+  String get findOutput;
+
+  /// Tilde file browser and terminal: Previous match
+  ///
+  /// In en, this message translates to:
+  /// **'Previous match'**
+  String get previousMatch;
+
+  /// Tilde file browser and terminal: Next match
+  ///
+  /// In en, this message translates to:
+  /// **'Next match'**
+  String get nextMatch;
+
+  /// Tilde file browser and terminal: Left
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get keyLeft;
+
+  /// Tilde file browser and terminal: Right
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get keyRight;
+
+  /// Tilde file browser and terminal: Forwarding active
+  ///
+  /// In en, this message translates to:
+  /// **'Forwarding active'**
+  String get forwardingActive;
+
+  /// Tilde file browser and terminal: File transfer requires a saved SSH host.
+  ///
+  /// In en, this message translates to:
+  /// **'File transfer requires a saved SSH host.'**
+  String get needsSavedSsh;
+
+  /// Tilde file browser and terminal: This device can download one file at a time.
+  ///
+  /// In en, this message translates to:
+  /// **'This device can download one file at a time.'**
+  String get downloadSingleOnly;
+
+  /// Tilde file browser and terminal: Deleted {arg0} · Kept {arg1}
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {arg0} · Kept {arg1}'**
+  String fileDeleteSkipped(String arg0, String arg1);
+
+  /// Tilde file browser and terminal: Deletion interrupted
+  ///
+  /// In en, this message translates to:
+  /// **'Deletion interrupted'**
+  String get deleteInterrupted;
+
+  /// Tilde file browser and terminal: Folder contents changed
+  ///
+  /// In en, this message translates to:
+  /// **'Folder contents changed'**
+  String get deleteFolderChanged;
+
+  /// Tilde file browser and terminal: One item could not be deleted due to missing permissions.
+  ///
+  /// In en, this message translates to:
+  /// **'One item could not be deleted due to missing permissions.'**
+  String get deletePermissionSummary;
+
+  /// Tilde file browser and terminal: Deleted
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted'**
+  String get deleteDone;
+
+  /// Tilde file browser and terminal: Permission denied
+  ///
+  /// In en, this message translates to:
+  /// **'Permission denied'**
+  String get deletePermission;
+
+  /// Tilde file browser and terminal: Remaining
+  ///
+  /// In en, this message translates to:
+  /// **'Remaining'**
+  String get deletePending;
+
+  /// Tilde file browser and terminal: Changed
+  ///
+  /// In en, this message translates to:
+  /// **'Changed'**
+  String get deleteChanged;
+
+  /// Tilde file browser and terminal: Retry deletion ({arg0})
+  ///
+  /// In en, this message translates to:
+  /// **'Retry deletion ({arg0})'**
+  String deleteRemaining(String arg0);
+
+  /// Tilde file browser and terminal: Stop
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get stopDeleting;
+
+  /// Required and available temporary space for remote copy
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough temporary space. Required {arg0}, available {arg1}.'**
+  String copyNeedsSpace(String arg0, String arg1);
 }
 
 class _AppLocalizationsDelegate

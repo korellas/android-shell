@@ -1887,7 +1887,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String utf8LineBytes(String arg0, String arg1, String arg2) {
-    return ' · UTF-8$arg0 · $arg1줄 · $arg2 B';
+    return 'UTF-8$arg0 · $arg1줄 · $arg2 B';
   }
 
   @override
@@ -3035,4 +3035,73 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get openInBrowser => '웹으로 열기';
+
+  @override
+  String get unsavedChanges => '저장 안 한 변경';
+
+  @override
+  String get newSameHostTerminal => '같은 서버에 새 터미널';
+
+  @override
+  String get findOutput => '출력에서 찾기';
+
+  @override
+  String get previousMatch => '이전 검색 결과';
+
+  @override
+  String get nextMatch => '다음 검색 결과';
+
+  @override
+  String get keyLeft => '왼쪽으로';
+
+  @override
+  String get keyRight => '오른쪽으로';
+
+  @override
+  String get forwardingActive => '포워딩 중';
+
+  @override
+  String get needsSavedSsh => '파일을 전송하려면 SSH 호스트를 저장해야 합니다.';
+
+  @override
+  String get downloadSingleOnly => '이 기기에서는 파일을 하나씩 다운로드할 수 있습니다.';
+
+  @override
+  String fileDeleteSkipped(String arg0, String arg1) {
+    return '$arg0개 삭제 · $arg1개 유지';
+  }
+
+  @override
+  String get deleteInterrupted => '삭제가 중단되었습니다';
+
+  @override
+  String get deleteFolderChanged => '폴더 내용이 바뀌었습니다';
+
+  @override
+  String get deletePermissionSummary => '권한이 없어 1개를 지우지 못했습니다.';
+
+  @override
+  String get deleteDone => '지움';
+
+  @override
+  String get deletePermission => '권한 없음';
+
+  @override
+  String get deletePending => '남음';
+
+  @override
+  String get deleteChanged => '바뀜';
+
+  @override
+  String deleteRemaining(String arg0) {
+    return '남은 $arg0개 다시 삭제';
+  }
+
+  @override
+  String get stopDeleting => '그만두기';
+
+  @override
+  String copyNeedsSpace(String arg0, String arg1) {
+    return '임시 공간이 부족합니다. 필요한 공간 $arg0, 사용 가능 $arg1.';
+  }
 }

@@ -276,9 +276,12 @@ void main() {
       await t.tap(find.text('다른 위치에 저장'));
       await t.pumpAndSettle();
       expect(copied, [239, 187, 191, ...'changed'.codeUnits]);
-      expect(find.textContaining('원본은 저장하지 않음'), findsOneWidget);
+      expect(find.text('저장 안 한 변경'), findsOneWidget);
+      expect(find.textContaining('/home/copy.txt'), findsOneWidget);
       expect(
-        t.widget<TextButton>(find.widgetWithText(TextButton, '저장')).onPressed,
+        t
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '저장'))
+            .onPressed,
         isNotNull,
       );
     },

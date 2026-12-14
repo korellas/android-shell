@@ -30,6 +30,19 @@ class TerminalBarLayoutTest {
     private val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("terminal-bar-test", Context.MODE_PRIVATE)
 
     @Test
+    fun newLayoutsShowArrowsAndSavedLayoutsCanEnableThem() {
+        prefs.edit { clear() }
+        val arrows = listOf(TerminalBarKey.LEFT, TerminalBarKey.RIGHT)
+        assertEquals(TerminalBarKey.directions + arrows, TerminalBarLayout.load(prefs).visibleKeys.take(4))
+        prefs.edit { putString(PreferenceConstants.TERMINAL_BAR_ORDER, "PIPE,TILDE,UP,DOWN") }
+        val restored = TerminalBarLayout.load(prefs)
+        assertEquals(arrows.toSet(), restored.hidden)
+        val updated = restored.copy(hidden = emptySet())
+        updated.save(prefs)
+        assertEquals(updated, TerminalBarLayout.load(prefs))
+    }
+
+    @Test
     fun layoutSurvivesReloadWithoutChangingFixedKeysOrOtherPreferences() {
         prefs.edit { putBoolean(PreferenceConstants.SWIPE_TMUX, true) }
         val layout = TerminalBarLayout(
@@ -68,7 +81,7 @@ class TerminalBarLayoutTest {
         val layout = TerminalBarLayout.load(prefs)
         assertEquals(listOf(TerminalBarKey.SLASH, TerminalBarKey.UP, TerminalBarKey.DOWN, TerminalBarKey.PIPE, TerminalBarKey.TILDE, TerminalBarKey.HOME, TerminalBarKey.END), layout.order.take(7))
         assertEquals(TerminalBarKey.entries.toSet(), layout.order.toSet())
-        assertEquals(setOf(TerminalBarKey.UP, TerminalBarKey.HOME), layout.hidden)
+        assertEquals(setOf(TerminalBarKey.UP, TerminalBarKey.HOME, TerminalBarKey.LEFT, TerminalBarKey.RIGHT), layout.hidden)
     }
 
     @Test
@@ -81,7 +94,7 @@ class TerminalBarLayoutTest {
         val layout = TerminalBarLayout.load(prefs)
         assertEquals(TerminalBarKey.directions, layout.order.take(TerminalBarKey.directions.size))
         assertEquals(listOf(TerminalBarKey.COLON, TerminalBarKey.SLASH, TerminalBarKey.HOME), layout.order.drop(TerminalBarKey.directions.size).take(3))
-        assertEquals(setOf(TerminalBarKey.SLASH), layout.hidden)
+        assertEquals(setOf(TerminalBarKey.SLASH, TerminalBarKey.LEFT, TerminalBarKey.RIGHT), layout.hidden)
         layout.save(prefs)
         assertEquals(layout, TerminalBarLayout.load(prefs))
     }
@@ -98,6 +111,6 @@ class TerminalBarLayoutTest {
         assertEquals(TerminalBarKey.entries.toSet(), layout.order.toSet())
         assertEquals(layout.order.size, layout.order.distinct().size)
         assertEquals(listOf(TerminalBarKey.DELETE, TerminalBarKey.SLASH), layout.order.filterNot { it in TerminalBarKey.directions }.take(2))
-        assertEquals(setOf(TerminalBarKey.SLASH), layout.hidden)
+        assertEquals(setOf(TerminalBarKey.SLASH, TerminalBarKey.LEFT, TerminalBarKey.RIGHT), layout.hidden)
     }
 }

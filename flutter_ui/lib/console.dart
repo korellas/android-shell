@@ -264,18 +264,30 @@ class ConsolePageState extends State<ConsolePage> {
     }
   }
 
+  EngineRecord? get _savedHost {
+    final hostId = session['hostId'];
+    if (hostId is! int || hostId < 0) return null;
+    return engine.list('hosts').where((h) => h['id'] == hostId).firstOrNull;
+  }
+
   EngineRecord? get _fileTransferHost {
-    final current = session;
-    if (current['protocol'] == 'local' || current['hostId'] == null) {
-      return null;
+    final host = _savedHost;
+    return session['protocol'] != 'local' && host?['protocol'] == 'ssh'
+        ? host
+        : null;
+  }
+
+  Future<void> newTerminal() async {
+    if (leaving) return;
+    final host = _savedHost;
+    if (host == null || !canConnectHost(host)) {
+      await leave();
+      return;
     }
-    return engine
-        .list('hosts')
-        .where(
-          (host) =>
-              host['id'] == current['hostId'] && host['protocol'] == 'ssh',
-        )
-        .firstOrNull;
+    await runEngine(actionsContext, engine, 'connect', {
+      'id': host['id'],
+      'newSession': true,
+    });
   }
 
   EngineRecord get session =>
@@ -349,7 +361,14 @@ class ConsolePageState extends State<ConsolePage> {
     leaving = true;
     try {
       if (disconnect && session.isNotEmpty) {
-        await engine.invoke('session.disconnect', {'id': id});
+        if (session['connected'] == true && session['open'] != true) {
+          if (!await closeTildeSession(actionsContext, engine, id)) {
+            leaving = false;
+            return;
+          }
+        } else {
+          await engine.invoke('session.disconnect', {'id': id});
+        }
       }
       if (mounted) Navigator.pop(context);
     } catch (error) {
@@ -383,13 +402,23 @@ class ConsolePageState extends State<ConsolePage> {
       await terminalKey.currentState?.viewAction(action);
       return;
     }
+    if (action == 'searchOutput') {
+      terminalKey.currentState?.openSearch();
+      return;
+    }
     if (action == 'files') {
       final host = _fileTransferHost;
       if (host != null) {
         await Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) => FileBrowserPage(engine: engine, host: host),
+            builder: (_) => FileBrowserPage(
+              engine: engine,
+              host: host,
+              initialDirectory:
+                  engine.terminalSession(id)?.record['currentDirectory']
+                      as String?,
+            ),
           ),
         );
       }
@@ -624,14 +653,15 @@ class ConsolePageState extends State<ConsolePage> {
       });
       interaction();
     } else if (action == 'newSession') {
-      await leave();
+      await newTerminal();
     } else {
       await menu(action);
     }
   }
 
   Widget consoleMenu(BuildContext c, VoidCallback close, {bool side = false}) {
-    final connected = session['open'] == true;
+    final shellOpen = session['open'] == true;
+    final connected = shellOpen || session['connected'] == true;
     final host =
         engine
             .list('hosts')
@@ -687,11 +717,12 @@ class ConsolePageState extends State<ConsolePage> {
                     : null,
               ),
               const Divider(),
-              if (connected) ...[
+              if (shellOpen) ...[
                 entry('paste', c.l10n.paste, Icons.content_paste_outlined),
                 entry('text', c.l10n.enterText, Icons.edit_note_outlined),
               ],
-              if (connected) const Divider(),
+              if (shellOpen) const Divider(),
+              entry('searchOutput', c.l10n.findOutput, Icons.search),
               entry(
                 'urls',
                 context.l10n.links,
@@ -705,11 +736,16 @@ class ConsolePageState extends State<ConsolePage> {
                 navigates: true,
               ),
               const Divider(),
-              if (_fileTransferHost != null)
+              if (session['protocol'] != 'local')
                 entry(
                   'files',
                   context.l10n.fileTransfer,
                   Icons.folder_outlined,
+                  enabled: _fileTransferHost != null,
+                  subtitle: _fileTransferHost == null
+                      ? c.l10n.needsSavedSsh
+                      : null,
+                  navigates: _fileTransferHost != null,
                 ),
               if (connected && session['canForward'] == true)
                 entry(
@@ -729,11 +765,9 @@ class ConsolePageState extends State<ConsolePage> {
                 entry('reconnect', c.l10n.reconnect, Icons.refresh),
               entry(
                 'newSession',
-                c.l10n.newTerminal,
+                c.l10n.newSameHostTerminal,
                 Icons.add_box_outlined,
-                enabled:
-                    connectionTarget['hostId'] != null ||
-                    connectionTarget['uri'] != null,
+                enabled: !leaving,
               ),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
@@ -755,7 +789,8 @@ class ConsolePageState extends State<ConsolePage> {
     final anchorStrings = anchor.l10n;
     titleTimer?.cancel();
     final targetId = id;
-    final connected = session['open'] == true;
+    final shellOpen = session['open'] == true;
+    final connected = shellOpen || session['connected'] == true;
     final String? action;
     if (tildePointer(anchor)) {
       action = await TildeItemMenu.show<String>(
@@ -763,7 +798,7 @@ class ConsolePageState extends State<ConsolePage> {
         title: '',
         icon: Icons.terminal_outlined,
         itemBuilder: (_) => [
-          if (connected) ...[
+          if (shellOpen) ...[
             PopupMenuItem(
               value: 'paste',
               child: TildeMenuLabel(
@@ -782,6 +817,14 @@ class ConsolePageState extends State<ConsolePage> {
             const PopupMenuDivider(),
           ],
           PopupMenuItem(
+            value: 'searchOutput',
+            child: TildeMenuLabel(
+              anchorStrings.findOutput,
+              Icons.search,
+              shortcut: 'Ctrl Shift F',
+            ),
+          ),
+          PopupMenuItem(
             value: 'urls',
             child: TildeMenuLabel(anchorStrings.links, Icons.link_outlined),
           ),
@@ -792,11 +835,14 @@ class ConsolePageState extends State<ConsolePage> {
               Icons.display_settings_outlined,
             ),
           ),
-          if (_fileTransferHost != null)
+          if (session['protocol'] != 'local')
             PopupMenuItem(
+              enabled: _fileTransferHost != null,
               value: 'files',
               child: TildeMenuLabel(
-                anchorStrings.fileTransfer,
+                _fileTransferHost == null
+                    ? anchorStrings.needsSavedSsh
+                    : anchorStrings.fileTransfer,
                 Icons.folder_outlined,
               ),
             ),
@@ -833,7 +879,7 @@ class ConsolePageState extends State<ConsolePage> {
           PopupMenuItem(
             value: 'newSession',
             child: TildeMenuLabel(
-              anchorStrings.newTerminal,
+              anchorStrings.newSameHostTerminal,
               Icons.add_box_outlined,
               shortcut: 'Ctrl Shift T',
             ),
@@ -1135,9 +1181,13 @@ class ConsolePageState extends State<ConsolePage> {
                                       onPointerDown: (_) => interaction(),
                                       child: Padding(
                                         padding: EdgeInsets.only(
-                                          bottom: MediaQuery.viewInsetsOf(
-                                            context,
-                                          ).bottom,
+                                          bottom:
+                                              terminalKey
+                                                  .currentState
+                                                  ?.searchInset ??
+                                              MediaQuery.viewInsetsOf(
+                                                context,
+                                              ).bottom,
                                         ),
                                         child: FutureBuilder<String>(
                                           future: terminalFonts.putIfAbsent(
@@ -1326,7 +1376,7 @@ class ConsolePageState extends State<ConsolePage> {
                                           onSelect: select,
                                           onClose: (target) =>
                                               unawaited(closeTab(target)),
-                                          onNew: () => unawaited(leave()),
+                                          onNew: newTerminal,
                                         )
                                       : titleHidden &&
                                             prefs['titlebarhide'] == true
@@ -1346,8 +1396,9 @@ class ConsolePageState extends State<ConsolePage> {
                                         onPressed: openSessions,
                                       ),
                                       IconButton(
-                                        tooltip: context.l10n.newTab,
-                                        onPressed: () => leave(),
+                                        tooltip:
+                                            context.l10n.newSameHostTerminal,
+                                        onPressed: newTerminal,
                                         icon: const Icon(Icons.add),
                                       ),
                                     ],
@@ -1591,6 +1642,12 @@ class ConsolePageState extends State<ConsolePage> {
 
 TerminalTheme consoleTerminalTheme(EngineRecord scheme, {bool ended = false}) {
   final fallback = TerminalThemes.defaultTheme;
+  final dark =
+      scheme.isEmpty ||
+      ThemeData.estimateBrightnessForColor(
+            paletteColor(scheme, 'background'),
+          ) ==
+          Brightness.dark;
   final palette = (scheme['palette'] as List? ?? []).cast<num>();
   Color color(int index, Color defaultColor) =>
       (index < palette.length ? Color(palette[index].toInt()) : defaultColor)
@@ -1626,9 +1683,11 @@ TerminalTheme consoleTerminalTheme(EngineRecord scheme, {bool ended = false}) {
     brightMagenta: color(13, fallback.brightMagenta),
     brightCyan: color(14, fallback.brightCyan),
     brightWhite: color(15, fallback.brightWhite),
-    searchHitBackground: fallback.searchHitBackground,
-    searchHitBackgroundCurrent: fallback.searchHitBackgroundCurrent,
-    searchHitForeground: fallback.searchHitForeground,
+    searchHitBackground: dark
+        ? const Color(0xff0c3a32)
+        : const Color(0xffcfeae3),
+    searchHitBackgroundCurrent: dark ? tildeTide : const Color(0xff0b7566),
+    searchHitForeground: dark ? tildeNightBackground : Colors.white,
   );
 }
 

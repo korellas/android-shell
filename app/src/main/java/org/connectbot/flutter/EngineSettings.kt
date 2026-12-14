@@ -86,6 +86,8 @@ internal fun SettingsUiState.toWire(): Wire = mapOf(
                     "key" to when (key) {
                         TerminalBarKey.UP -> VTermKey.UP
                         TerminalBarKey.DOWN -> VTermKey.DOWN
+                        TerminalBarKey.LEFT -> VTermKey.LEFT
+                        TerminalBarKey.RIGHT -> VTermKey.RIGHT
                         TerminalBarKey.HOME -> VTermKey.HOME
                         TerminalBarKey.END -> VTermKey.END
                         TerminalBarKey.PAGE_UP -> VTermKey.PAGEUP

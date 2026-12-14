@@ -39,7 +39,12 @@ class FakeFiles implements SftpClient {
   ];
   @override
   Future<void> remove(String path) async {
-    if (path == denied) throw StateError('permission denied');
+    if (path == denied) {
+      throw SftpStatusError(
+        SftpStatusCode.permissionDenied,
+        'permission denied',
+      );
+    }
     removed.add(path);
     nodes.remove(path);
   }
@@ -141,6 +146,73 @@ void main() {
       expect(files.followedLink, isFalse);
     },
   );
+  test(
+    'retry keeps new, replaced and modified paths and never walks a replacement link',
+    () async {
+      final folder = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
+      files.nodes.addAll({
+        '/logs': folder,
+        '/logs/access': SftpFileAttrs(size: 2),
+        '/logs/error': SftpFileAttrs(size: 3),
+        '/logs/size': SftpFileAttrs(size: 4),
+        '/logs/time': SftpFileAttrs(size: 4, modifyTime: 1),
+        '/logs/sub': folder,
+        '/logs/sub/keep': SftpFileAttrs(),
+      });
+      final plan = DeletePlan();
+      expect(await operations.inspectDelete('/logs', plan), 7);
+      files.denied = '/logs/error';
+      await expectLater(
+        operations.delete('/logs', allowed: plan, control: TransferControl()),
+        throwsA(isA<SftpStatusError>()),
+      );
+      expect(plan.deleted, {'/logs/access'});
+      files.denied = null;
+      files.nodes.addAll({
+        '/logs/today': SftpFileAttrs(size: 1),
+        '/logs/access': SftpFileAttrs(size: 2),
+        '/logs/size': SftpFileAttrs(size: 5),
+        '/logs/time': SftpFileAttrs(size: 4, modifyTime: 2),
+        '/logs/sub': SftpFileAttrs(mode: SftpFileMode.value(0xa000)),
+      });
+      await operations.delete(
+        '/logs',
+        control: TransferControl(),
+        allowed: plan,
+        reviewOnly: true,
+      );
+      expect(plan.remaining, 1);
+      expect(plan.status['/logs/today'], DeleteStatus.added);
+      expect(files.removed, ['/logs/access']);
+      files.nodes['/logs/late'] = SftpFileAttrs();
+      await operations.delete(
+        '/logs',
+        control: TransferControl(),
+        allowed: plan,
+      );
+      expect(files.removed, ['/logs/access', '/logs/error']);
+      expect(files.followedLink, isFalse);
+      expect(
+        files.nodes.keys,
+        containsAll([
+          '/logs',
+          '/logs/today',
+          '/logs/late',
+          '/logs/sub/keep',
+          '/logs/access',
+        ]),
+      );
+    },
+  );
+  test('changes between confirmation and execution are excluded', () async {
+    files.nodes['/x'] = SftpFileAttrs(size: 1);
+    final plan = DeletePlan();
+    await operations.inspectDelete('/x', plan);
+    files.nodes['/x'] = SftpFileAttrs(size: 2);
+    await operations.delete('/x', control: TransferControl(), allowed: plan);
+    expect(files.removed, isEmpty);
+    expect(plan.status['/x'], DeleteStatus.changed);
+  });
   test('delete returns the count without a progress callback', () async {
     files.nodes['/folder'] = SftpFileAttrs(mode: SftpFileMode.value(0x4000));
     expect(await operations.delete('/folder', control: TransferControl()), 1);
@@ -171,7 +243,7 @@ void main() {
     files.denied = '/folder/a';
     await expectLater(
       operations.delete('/folder', control: TransferControl()),
-      throwsStateError,
+      throwsA(isA<SftpStatusError>()),
     );
     expect(files.nodes.keys, containsAll(['/folder', '/folder/a']));
   });

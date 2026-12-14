@@ -460,7 +460,7 @@ class TildeSaveBar extends StatelessWidget {
   final int changes;
   final bool busy;
   final VoidCallback cancel, save;
-  final String? saveLabel;
+  final String? saveLabel, statusLabel;
   const TildeSaveBar({
     super.key,
     required this.changes,
@@ -468,6 +468,7 @@ class TildeSaveBar extends StatelessWidget {
     required this.cancel,
     required this.save,
     this.saveLabel,
+    this.statusLabel,
   });
   @override
   Widget build(BuildContext context) {
@@ -488,7 +489,7 @@ class TildeSaveBar extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  context.l10n.changes((changes).toString()),
+                  statusLabel ?? context.l10n.changes((changes).toString()),
                   style: TextStyle(color: colors.onSurface),
                 ),
               ),

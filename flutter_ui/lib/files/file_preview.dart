@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../main.dart' show confirm, showErrorDetails;
 import '../tilde_design.dart';
+import '../tilde_controls.dart';
 import 'transfer.dart';
 import '../l10n/strings.dart';
 
@@ -51,8 +52,9 @@ class _FilePreviewState extends State<FilePreview> {
       _allowPop = false;
   Object? _error;
   bool _loaded = false;
-  String _savedText = '', _status = deviceStrings.readOnly;
-  bool get _dirty => _textFile && _text.text != _savedText;
+  String _savedText = '';
+  bool _creating = false;
+  bool get _dirty => _textFile && (_creating || _text.text != _savedText);
   Future<bool> _canClose() async =>
       !_saving &&
       (!_dirty ||
@@ -83,18 +85,13 @@ class _FilePreviewState extends State<FilePreview> {
     widget.onDirtyChanged?.call(_dirty);
     setState(() {
       _error = null;
-      _status = _dirty
-          ? context.l10n.doNotSave
-          : _editing
-          ? context.l10n.editing
-          : context.l10n.readOnly;
     });
   }
 
   @override
   void initState() {
     super.initState();
-    _editing = widget.newFile;
+    _creating = _editing = widget.newFile;
     widget.registerLeaveGuard?.call(_canClose);
     _data = _load();
   }
@@ -117,6 +114,7 @@ class _FilePreviewState extends State<FilePreview> {
     _text.removeListener(_changed);
     _text.addListener(_changed);
     setState(() => _loaded = true);
+    if (_creating) widget.onDirtyChanged?.call(_dirty);
     return bytes;
   });
 
@@ -142,7 +140,6 @@ class _FilePreviewState extends State<FilePreview> {
       if (mounted && destination != null) {
         setState(() {
           _error = null;
-          _status = contextStrings.saveCopyKeepOriginalUnchanged;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -168,10 +165,13 @@ class _FilePreviewState extends State<FilePreview> {
       if (mounted) {
         setState(() {
           _savedText = _text.text;
-          _status = contextStrings.saved2;
+          _creating = false;
           _error = null;
         });
         widget.onDirtyChanged?.call(false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(contextStrings.saved2)));
       }
     } catch (error) {
       if (mounted) setState(() => _error = error);
@@ -304,30 +304,11 @@ class _FilePreviewState extends State<FilePreview> {
             ],
           ),
           actions: [
-            if (_textFile)
-              if (!_editing)
-                TextButton(
-                  onPressed: () => setState(() {
-                    _editing = true;
-                    _status = context.l10n.editing;
-                  }),
-                  child: Text(context.l10n.edit2),
-                )
-              else ...[
-                ValueListenableBuilder<UndoHistoryValue>(
-                  valueListenable: _undo,
-                  builder: (context, value, _) => TextButton(
-                    onPressed: value.canUndo && !_saving ? _undo.undo : null,
-                    child: Text(context.l10n.undo),
-                  ),
-                ),
-                TextButton(
-                  onPressed: _dirty && !_saving ? _save : null,
-                  child: Text(
-                    _saving ? context.l10n.saving2 : context.l10n.save,
-                  ),
-                ),
-              ],
+            if (_textFile && !_editing)
+              TextButton(
+                onPressed: () => setState(() => _editing = true),
+                child: Text(context.l10n.edit2),
+              ),
           ],
         ),
         body: Column(
@@ -450,6 +431,23 @@ class _FilePreviewState extends State<FilePreview> {
                   child: Text(context.l10n.details),
                 ),
               ),
+            if (_dirty)
+              TildeSaveBar(
+                changes: 1,
+                busy: _saving,
+                statusLabel: context.l10n.unsavedChanges,
+                saveLabel: _creating ? context.l10n.create : null,
+                cancel: () {
+                  if (_undo.value.canUndo) {
+                    _undo.undo();
+                  } else if (_creating && _text.text.isEmpty) {
+                    _close();
+                  } else {
+                    _text.text = _savedText;
+                  }
+                },
+                save: _save,
+              ),
             if (_loaded && _textFile)
               SafeArea(
                 top: false,
@@ -466,7 +464,12 @@ class _FilePreviewState extends State<FilePreview> {
                     vertical: 8,
                   ),
                   child: Text(
-                    '$_status${_textFile ? context.l10n.utf8LineBytes((_bom ? ' BOM' : '').toString(), (_text.text.split('\n').length).toString(), (utf8.encode(_text.text).length + (_bom ? 3 : 0)).toString()) : ''}',
+                    context.l10n.utf8LineBytes(
+                      (_bom ? ' BOM' : '').toString(),
+                      (_text.text.split('\n').length).toString(),
+                      (utf8.encode(_text.text).length + (_bom ? 3 : 0))
+                          .toString(),
+                    ),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
