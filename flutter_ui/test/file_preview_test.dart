@@ -8,6 +8,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:android_shell_ui/l10n/strings.dart';
 
 void main() {
+  testWidgets('create empty file once, then save only edits', (t) async {
+    final writes = <Uint8List>[];
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('ko'),
+        home: FilePreview(
+          path: '/new',
+          newFile: true,
+          load: () async => Uint8List(0),
+          save: (bytes) async => writes.add(bytes),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('저장 안 한 변경'), findsOneWidget);
+    await t.tap(find.text('만들기'));
+    await t.pumpAndSettle();
+    expect(writes.single, isEmpty);
+    expect(find.text('만들기'), findsNothing);
+    await t.enterText(find.byType(TextField), 'x');
+    await t.pumpAndSettle();
+    expect(find.text('저장'), findsOneWidget);
+    await t.tap(find.text('저장'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '');
+    await t.pumpAndSettle();
+    await t.tap(find.text('저장'));
+    await t.pumpAndSettle();
+    expect(writes.last, isEmpty);
+    expect(writes, hasLength(3));
+  });
   testWidgets(
     'text starts read only, edits preserve BOM and failed save retains edits',
     (tester) async {

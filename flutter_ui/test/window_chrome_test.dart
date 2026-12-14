@@ -182,9 +182,7 @@ void main() {
       );
       expect(
         tester.getRect(find.byTooltip('터미널 메뉴')).left,
-        greaterThan(
-          tester.getRect(find.byTooltip('새 탭 (Ctrl Shift T)')).right - 1,
-        ),
+        greaterThan(tester.getRect(find.byTooltip('같은 서버에 새 터미널')).right - 1),
       );
       expect(find.text('Ctrl K'), findsNothing);
       expect(find.text('검색 또는 ssh user@host'), findsNothing);

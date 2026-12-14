@@ -1872,7 +1872,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String utf8LineBytes(String arg0, String arg1, String arg2) {
-    return ' · UTF-8$arg0 · $arg1行 · $arg2 B';
+    return 'UTF-8$arg0 · $arg1行 · $arg2 B';
   }
 
   @override
@@ -3014,6 +3014,75 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get openInBrowser => '在浏览器中打开';
+
+  @override
+  String get unsavedChanges => '未保存的更改';
+
+  @override
+  String get newSameHostTerminal => '在同一服务器上新建终端';
+
+  @override
+  String get findOutput => '在输出中查找';
+
+  @override
+  String get previousMatch => '上一个匹配项';
+
+  @override
+  String get nextMatch => '下一个匹配项';
+
+  @override
+  String get keyLeft => '向左';
+
+  @override
+  String get keyRight => '向右';
+
+  @override
+  String get forwardingActive => '正在转发';
+
+  @override
+  String get needsSavedSsh => '请先保存 SSH 主机以传输文件。';
+
+  @override
+  String get downloadSingleOnly => '此设备一次只能下载一个文件。';
+
+  @override
+  String fileDeleteSkipped(String arg0, String arg1) {
+    return '已删除 $arg0 项 · 已保留 $arg1 项';
+  }
+
+  @override
+  String get deleteInterrupted => '删除已中断';
+
+  @override
+  String get deleteFolderChanged => '文件夹内容已更改';
+
+  @override
+  String get deletePermissionSummary => '由于权限不足，未能删除一项。';
+
+  @override
+  String get deleteDone => '已删除';
+
+  @override
+  String get deletePermission => '权限不足';
+
+  @override
+  String get deletePending => '待处理';
+
+  @override
+  String get deleteChanged => '已更改';
+
+  @override
+  String deleteRemaining(String arg0) {
+    return '重新删除剩余 $arg0 项';
+  }
+
+  @override
+  String get stopDeleting => '停止';
+
+  @override
+  String copyNeedsSpace(String arg0, String arg1) {
+    return '临时空间不足。需要 $arg0，可用 $arg1。';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).

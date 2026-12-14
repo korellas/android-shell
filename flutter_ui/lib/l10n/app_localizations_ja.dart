@@ -1887,7 +1887,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String utf8LineBytes(String arg0, String arg1, String arg2) {
-    return ' · UTF-8$arg0 · $arg1行 · $arg2 B';
+    return 'UTF-8$arg0 · $arg1行 · $arg2 B';
   }
 
   @override
@@ -3042,4 +3042,73 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get openInBrowser => 'ブラウザで開く';
+
+  @override
+  String get unsavedChanges => '未保存の変更';
+
+  @override
+  String get newSameHostTerminal => '同じサーバーで新しい端末を開く';
+
+  @override
+  String get findOutput => '出力内を検索';
+
+  @override
+  String get previousMatch => '前の一致';
+
+  @override
+  String get nextMatch => '次の一致';
+
+  @override
+  String get keyLeft => '左';
+
+  @override
+  String get keyRight => '右';
+
+  @override
+  String get forwardingActive => '転送中';
+
+  @override
+  String get needsSavedSsh => 'ファイル転送には保存済みの SSH ホストが必要です。';
+
+  @override
+  String get downloadSingleOnly => 'この端末ではファイルを1つずつダウンロードできます。';
+
+  @override
+  String fileDeleteSkipped(String arg0, String arg1) {
+    return '削除 $arg0 件 · 保持 $arg1 件';
+  }
+
+  @override
+  String get deleteInterrupted => '削除が中断されました';
+
+  @override
+  String get deleteFolderChanged => 'フォルダーの内容が変わりました';
+
+  @override
+  String get deletePermissionSummary => '権限がないため1件を削除できませんでした。';
+
+  @override
+  String get deleteDone => '削除済み';
+
+  @override
+  String get deletePermission => '権限なし';
+
+  @override
+  String get deletePending => '残り';
+
+  @override
+  String get deleteChanged => '変更あり';
+
+  @override
+  String deleteRemaining(String arg0) {
+    return '残り $arg0 件を再度削除';
+  }
+
+  @override
+  String get stopDeleting => '中止';
+
+  @override
+  String copyNeedsSpace(String arg0, String arg1) {
+    return '一時領域が不足しています。必要 $arg0、空き $arg1。';
+  }
 }

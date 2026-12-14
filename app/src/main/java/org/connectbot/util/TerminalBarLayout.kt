@@ -23,6 +23,8 @@ import androidx.core.content.edit
 enum class TerminalBarKey(val label: String) {
     UP("↑"),
     DOWN("↓"),
+    LEFT("←"),
+    RIGHT("→"),
     SLASH("/"),
     COLON(":"),
     DASH("-"),
@@ -66,11 +68,14 @@ data class TerminalBarLayout(
 
         fun load(prefs: SharedPreferences): TerminalBarLayout {
             val savedOrder = prefs.getString(PreferenceConstants.TERMINAL_BAR_ORDER, "") ?: ""
-            val order = savedOrder.split(",").mapNotNull { name ->
+            val names = savedOrder.split(",")
+            // Layouts without symbol keys used LEFT and RIGHT as aliases for PIPE and TILDE.
+            val legacy = "PIPE" !in names && "TILDE" !in names
+            val order = names.mapNotNull { name ->
                 when (name) {
                     "ALT" -> TerminalBarKey.SLASH
-                    "LEFT" -> TerminalBarKey.PIPE
-                    "RIGHT" -> TerminalBarKey.TILDE
+                    "LEFT" -> if (legacy) TerminalBarKey.PIPE else TerminalBarKey.LEFT
+                    "RIGHT" -> if (legacy) TerminalBarKey.TILDE else TerminalBarKey.RIGHT
                     else -> TerminalBarKey.entries.find { it.name == name }
                 }
             }.distinct()
@@ -79,7 +84,9 @@ data class TerminalBarLayout(
             return TerminalBarLayout(
                 keyHeight = prefs.getInt(PreferenceConstants.TERMINAL_BAR_HEIGHT, DEFAULT_KEY_HEIGHT).takeIf { it in heights } ?: DEFAULT_KEY_HEIGHT,
                 order = restoredDirections + order + TerminalBarKey.entries.filterNot { it in order || it in restoredDirections },
-                hidden = TerminalBarKey.entries.filter { it.name in hidden }.toSet(),
+                hidden = TerminalBarKey.entries.filter {
+                    it.name in hidden || (savedOrder.isNotEmpty() && it !in order && (it == TerminalBarKey.LEFT || it == TerminalBarKey.RIGHT))
+                }.toSet(),
                 groupFunctionKeys = prefs.getBoolean(PreferenceConstants.TERMINAL_BAR_FN, true),
             )
         }

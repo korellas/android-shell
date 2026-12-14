@@ -33,9 +33,11 @@ class FileBrowserPage extends StatefulWidget {
     required this.host,
     this.embedded = false,
     this.onPreview,
+    this.initialDirectory,
     this.registerLeaveGuard,
   });
   final bool embedded;
+  final String? initialDirectory;
   final void Function(FilePreview)? onPreview;
   final void Function(Future<bool> Function())? registerLeaveGuard;
   final AndroidEngine engine;
@@ -242,7 +244,10 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
           onError: (Object _) => _lostListing(opened),
         ),
       );
-      await _navigate(_path.isEmpty ? '.' : _path, restoring: true);
+      await _navigate(
+        _path.isEmpty ? (widget.initialDirectory ?? '.') : _path,
+        restoring: true,
+      );
       if (current() && identical(_files, opened) && _connected) {
         _queue.suspended = false;
       }
@@ -608,28 +613,15 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     final paths = entries
         .map((entry) => remoteChild(_path, entry.filename))
         .toList();
-    Future<int> count(String path) async {
-      final attr = await _files!
-          .stat(path, followLink: false)
-          .timeout(const Duration(seconds: 30));
-      var total = 1;
-      if (attr.isDirectory && !attr.isSymbolicLink) {
-        for (final entry
-            in await _files!
-                .listdir(path)
-                .timeout(const Duration(seconds: 30))) {
-          if (entry.filename != '.' && entry.filename != '..') {
-            total += await count(remoteChild(path, entry.filename));
-          }
-        }
-      }
-      return total;
-    }
-
+    final plan = DeletePlan();
+    final inspector = SftpFileOperations(_files!);
     final counts = Future<Map<String, int>>(() async {
       final result = <String, int>{};
       for (var i = 0; i < paths.length; i++) {
-        result[entries[i].filename] = await count(paths[i]);
+        result[entries[i].filename] = await inspector.inspectDelete(
+          paths[i],
+          plan,
+        );
       }
       return result;
     });
@@ -643,29 +635,37 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
         !mounted) {
       return;
     }
-    var deleted = 0;
     await _runOperation(
       contextStrings.deleting,
       (files, control, completed) async {
+        plan.failedPath = null;
         for (final path in paths) {
-          if (completed.contains(path)) continue;
-          final before = deleted;
           await files.delete(
             path,
             control: control,
-            onDeleted: (count) {
-              deleted = before + count;
-              _status = contextStrings.deletingItems((deleted).toString());
+            allowed: plan,
+            onDeleted: (_) {
+              _status = contextStrings.deletingItems(
+                plan.deleted.length.toString(),
+              );
               _changed();
             },
           );
-          completed.add(path);
         }
-        return contextStrings.deletedItems((deleted).toString());
+        final skipped = plan.status.values
+            .where((s) => s == DeleteStatus.changed || s == DeleteStatus.added)
+            .length;
+        return skipped == 0
+            ? contextStrings.deletedItems(plan.deleted.length.toString())
+            : contextStrings.fileDeleteSkipped(
+                plan.deleted.length.toString(),
+                skipped.toString(),
+              );
       },
-      partialResult: () => deleted == 0
+      deletion: plan,
+      partialResult: () => plan.deleted.isEmpty
           ? ''
-          : contextStrings.itemsWereDeleted((deleted).toString()),
+          : contextStrings.itemsWereDeleted(plan.deleted.length.toString()),
       paths: paths.toSet(),
     );
   }
@@ -729,6 +729,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     Future<String> Function(SftpFileOperations, TransferControl, Set<String>)
     action, {
     String Function()? partialResult,
+    DeletePlan? deletion,
     Set<String> paths = const {},
   }) {
     if (!_enabled) return Future.value();
@@ -760,7 +761,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
         }
         rethrow;
       } catch (error) {
-        if (mounted) {
+        if (mounted && deletion == null) {
           _error = '$error';
           _notice(
             contextStrings.couldNotCompleteOperation2(
@@ -774,6 +775,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
         _refreshAt(directory);
       }
     }, paths: paths);
+    job.deletion = deletion;
     return _operation = () async {
       try {
         await job.wait();
@@ -792,6 +794,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
         (path: remoteChild(directory, entry.filename), entry: entry),
     ];
     _cut = cut;
+    if (!tildePointer(context)) _listingKey.currentState?.clearSelection();
     await Clipboard.setData(
       ClipboardData(text: _clipboard.map((item) => item.path).join('\n')),
     );
@@ -878,6 +881,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     String target, {
     required bool move,
   }) {
+    final contextStrings = context.l10n;
     for (final item in entries) {
       final destination = remoteChild(target, item.entry.filename);
       if (destination == item.path || destination.startsWith('${item.path}/')) {
@@ -904,8 +908,30 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                 temporary,
                 item.entry.filename,
               ).path;
+              final plan = await tree.planDownload(
+                item.path,
+                local,
+                job.control,
+              );
+              final requiredBytes = plan.fold<int>(
+                0,
+                (total, entry) => total + (entry.size ?? 0),
+              );
+              if (requiredBytes > 0) {
+                final available = await widget.engine.query(
+                  'file.tempAvailableBytes',
+                );
+                if (available is int && available < requiredBytes) {
+                  throw StateError(
+                    contextStrings.copyNeedsSpace(
+                      formatBytes(requiredBytes),
+                      formatBytes(available),
+                    ),
+                  );
+                }
+              }
               await tree.run(
-                await tree.planDownload(item.path, local, job.control),
+                plan,
                 upload: false,
                 job: job,
                 resolve: _conflicts(job, upload: false),
@@ -985,6 +1011,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
     };
   }
 
+  final _reviewing = <FileJob>{};
   Future<void> _retryJob(FileJob job, BuildContext source) async {
     if (!_connected || _connecting != null) {
       if (ModalRoute.of(source) != ModalRoute.of(context) &&
@@ -993,7 +1020,46 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       }
       await _connect();
     }
-    if (mounted && _connected) _queue.retry(job);
+    if (!mounted || !_connected) return;
+    final deletion = job.deletion;
+    if (deletion == null) {
+      _queue.retry(job);
+      return;
+    }
+    if (!_reviewing.add(job)) return;
+    try {
+      final files = SftpFileOperations(_files!);
+      deletion.status.removeWhere((_, state) => state != DeleteStatus.deleted);
+      for (final path in job.paths) {
+        await files.delete(
+          path,
+          allowed: deletion,
+          control: TransferControl(),
+          reviewOnly: true,
+        );
+      }
+      // A path missing from this review must not be deleted if it reappears.
+      for (final name in deletion.allowed.keys) {
+        if (!deletion.status.containsKey(name)) {
+          deletion.excluded.add(name);
+          deletion.status[name] = DeleteStatus.changed;
+        }
+      }
+      if (!mounted || !_connected) return;
+      final confirmed = await showTildeSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useDialog: MediaQuery.sizeOf(context).width >= 840,
+        builder: (_) => FileDeleteReview(job: job),
+      );
+      if (mounted && confirmed == true && deletion.remaining > 0) {
+        _queue.retry(job);
+      }
+    } catch (error) {
+      if (mounted) await showErrorDetails(context, error);
+    } finally {
+      _reviewing.remove(job);
+    }
   }
 
   Future<bool> _uploadDirectoryExists(SftpClient files, String path) async {
@@ -1389,17 +1455,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
           enabled: action != null,
           child: Text(label),
         );
-    if (_selected.isNotEmpty) {
-      return [
-        IconButton(
-          tooltip: strings.move2,
-          onPressed: listing.onMove == null || _selected.any(_locked)
-              ? null
-              : () => listing.onMove!(_selected),
-          icon: const Icon(Icons.drive_file_move_outline),
-        ),
-      ];
-    }
+    if (_selected.isNotEmpty) return const [];
     return [
       IconButton(
         tooltip: strings.upload,
@@ -1444,13 +1500,25 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   Widget _mobileSelectionBar(FileBrowserListing listing) {
     final strings = context.l10n;
     final locked = _selected.any(_locked);
+    final unsupported =
+        _platform?.chooseDirectory == null &&
+        (_selected.length > 1 ||
+            _selected.any((entry) => entry.attr.isDirectory));
     Widget action(
       String label,
       IconData icon,
-      void Function(List<SftpName>)? run,
-    ) => Expanded(
-      child: TextButton(
-        onPressed: run == null ? null : () => run(List.of(_selected)),
+      ValueChanged<List<SftpName>>? run, {
+      bool unavailable = false,
+      bool destructive = false,
+    }) {
+      final colors = Theme.of(context).colorScheme;
+      final button = TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: destructive ? colors.error : colors.onSurface,
+        ),
+        onPressed: unavailable || run == null
+            ? null
+            : () => run(List.of(_selected)),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1458,8 +1526,21 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
             Text(label, textAlign: TextAlign.center),
           ],
         ),
-      ),
-    );
+      );
+      return Expanded(
+        child: !unavailable
+            ? button
+            : Tooltip(
+                message: strings.downloadSingleOnly,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _notice(strings.downloadSingleOnly),
+                  child: AbsorbPointer(child: button),
+                ),
+              ),
+      );
+    }
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1467,13 +1548,19 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
           strings.download,
           Icons.download_outlined,
           listing.onDownloadMany,
+          unavailable: unsupported,
         ),
-        action(strings.cut, Icons.content_cut, locked ? null : listing.onCut),
         action(strings.copy2, Icons.copy_outlined, listing.onCopy),
+        action(
+          strings.move2,
+          Icons.drive_file_move_outline,
+          locked ? null : listing.onMove,
+        ),
         action(
           strings.delete,
           Icons.delete_outline,
           locked ? null : listing.onDeleteMany,
+          destructive: true,
         ),
       ],
     );
@@ -1555,7 +1642,13 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                 for (final ancestor in ancestors.reversed)
                   ListTile(
                     leading: const Icon(Icons.folder_outlined),
-                    title: Text(ancestor),
+                    title: Text(
+                      ancestor,
+                      style: const TextStyle(
+                        fontFamily: 'JetBrainsMono',
+                        fontFamilyFallback: tildeMonoFallback,
+                      ),
+                    ),
                     onTap: _connected ? () => navigate(ancestor) : null,
                   ),
                 Padding(
@@ -1729,6 +1822,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                   },
             icon: Icon(
               _favorites.contains(_path) ? Icons.star : Icons.star_border,
+              color: _favorites.contains(_path) ? tildeSand : null,
             ),
           ),
         ],
@@ -1736,7 +1830,15 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
       for (final path in _favorites)
         ListTile(
           dense: true,
-          title: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(
+            path,
+            style: const TextStyle(
+              fontFamily: 'JetBrainsMono',
+              fontFamilyFallback: tildeMonoFallback,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           onTap: _connected ? () => navigate(path) : null,
         ),
       if (_recent.isNotEmpty)
@@ -1747,7 +1849,15 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
             for (final path in _recent)
               ListTile(
                 dense: true,
-                title: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(
+                  path,
+                  style: const TextStyle(
+                    fontFamily: 'JetBrainsMono',
+                    fontFamilyFallback: tildeMonoFallback,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 onTap: _connected ? () => navigate(path) : null,
               ),
           ],

@@ -17,6 +17,19 @@ String? remoteNameError(String? name) {
   return null;
 }
 
+enum DeleteStatus { deleted, remaining, changed, added, failed }
+
+class DeletePlan {
+  final allowed = <String, SftpFileAttrs>{};
+  final deleted = <String>{};
+  final excluded = <String>{};
+  final status = <String, DeleteStatus>{};
+  String? failedPath;
+  int get remaining => status.values
+      .where((v) => v == DeleteStatus.remaining || v == DeleteStatus.failed)
+      .length;
+}
+
 class SftpFileOperations {
   SftpFileOperations(this.files);
   final SftpClient files;
@@ -63,36 +76,110 @@ class SftpFileOperations {
     await files.mkdir(path).timeout(_timeout);
   }
 
-  Future<int> delete(
-    String path, {
-    required TransferControl control,
-    void Function(int)? onDeleted,
-  }) async {
+  Future<int> inspectDelete(String path, DeletePlan plan) async {
     if (path.isEmpty || path == '/') {
       throw ArgumentError(deviceStrings.cannotDeleteTheRootFolder);
     }
-    var deleted = 0;
-    Future<void> remove(String path) async {
-      await control.ready;
-      final attrs = await files.stat(path, followLink: false).timeout(_timeout);
-      control.check();
-      if (attrs.isDirectory) {
-        final entries = await files.listdir(path).timeout(_timeout);
-        for (final entry in entries) {
-          if (entry.filename == '.' || entry.filename == '..') continue;
-          await remove(remoteChild(path, entry.filename));
-        }
-        control.check();
-        await files.rmdir(path).timeout(_timeout);
-      } else {
-        await files.remove(path).timeout(_timeout);
+    final attr = await files.stat(path, followLink: false).timeout(_timeout);
+    plan.allowed[path] = attr;
+    var count = 1;
+    if (attr.isDirectory && !attr.isSymbolicLink) {
+      for (final child in await _children(path)) {
+        count += await inspectDelete(child, plan);
       }
-      deleted++;
-      onDeleted?.call(deleted);
+    }
+    return count;
+  }
+
+  Future<List<String>> _children(String path) async => [
+    for (final e in await files.listdir(path).timeout(_timeout))
+      if (e.filename != '.' && e.filename != '..')
+        remoteChild(path, e.filename),
+  ];
+
+  Future<int> delete(
+    String path, {
+    required TransferControl control,
+    DeletePlan? allowed,
+    bool reviewOnly = false,
+    void Function(int)? onDeleted,
+  }) async {
+    final plan = allowed ?? DeletePlan();
+    if (allowed == null) await inspectDelete(path, plan);
+    final before = plan.deleted.length;
+    Future<bool> visit(String name) async {
+      await control.ready;
+      final original = plan.allowed[name];
+      if (original == null || plan.deleted.contains(name)) {
+        plan.status[name] = DeleteStatus.added;
+        return false;
+      }
+      try {
+        final current = await files
+            .stat(name, followLink: false)
+            .timeout(_timeout);
+        control.check();
+        final folder = current.isDirectory && !current.isSymbolicLink;
+        if (plan.excluded.contains(name) ||
+            original.mode?.type != current.mode?.type ||
+            (!folder &&
+                (original.size != current.size ||
+                    original.modifyTime != current.modifyTime))) {
+          plan.excluded.add(name);
+          plan.status[name] = DeleteStatus.changed;
+          return false;
+        }
+        if (folder) {
+          var empty = true;
+          for (final child in await _children(name)) {
+            if (!await visit(child)) empty = false;
+          }
+          if (!empty) {
+            plan.status[name] = DeleteStatus.changed;
+            return false;
+          }
+        }
+        if (reviewOnly) {
+          plan.status[name] = name == plan.failedPath
+              ? DeleteStatus.failed
+              : DeleteStatus.remaining;
+          return true;
+        }
+        await control.ready;
+        if (folder) {
+          // Never recurse into newly arrived children. SFTP rmdir only accepts empty directories.
+          if ((await _children(name)).isNotEmpty) {
+            plan.status[name] = DeleteStatus.changed;
+            return false;
+          }
+          control.check();
+          await files.rmdir(name).timeout(_timeout);
+        } else {
+          await files.remove(name).timeout(_timeout);
+        }
+        plan.deleted.add(name);
+        plan.status[name] = DeleteStatus.deleted;
+        onDeleted?.call(plan.deleted.length - before);
+        return true;
+      } on SftpStatusError catch (error) {
+        if (error.code != SftpStatusCode.noSuchFile) {
+          if (!reviewOnly) plan.failedPath ??= name;
+          rethrow;
+        }
+        plan.excluded.add(name);
+        plan.status[name] = DeleteStatus.changed;
+        return true;
+      } catch (_) {
+        if (!reviewOnly) plan.failedPath ??= name;
+        rethrow;
+      }
     }
 
-    await remove(path);
-    return deleted;
+    if (path.isEmpty || path == '/') {
+      throw ArgumentError(deviceStrings.cannotDeleteTheRootFolder);
+    }
+    if (!plan.deleted.contains(path)) await visit(path);
+    return plan.deleted.length - before;
   }
 }
 

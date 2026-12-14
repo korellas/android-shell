@@ -351,14 +351,16 @@ void main() {
       await show(t, emptyDestination: true);
       await t.longPress(find.text('old.txt'));
       await t.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, '잘라내기'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '이동'), findsOneWidget);
       expect(find.byTooltip('선택 해제'), findsOneWidget);
       await t.tap(find.text('empty'));
       await t.pumpAndSettle();
       expect(find.textContaining('2개 선택'), findsOneWidget);
-      await t.tap(find.byTooltip('old.txt 작업'));
+      expect(find.byTooltip('old.txt 작업'), findsNothing);
+      await t.tap(find.byTooltip('선택 해제'));
       await t.pumpAndSettle();
-      expect(find.text('잘라내기').hitTestable(), findsOneWidget);
+      await action(t, '잘라내기');
+      expect(find.text('여기에 붙여넣기'), findsOneWidget);
     },
   );
 
@@ -464,10 +466,7 @@ void main() {
       () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
     );
     await show(tester, emptyDestination: true);
-    await tester.longPress(find.text('old.txt'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, '잘라내기'));
-    await tester.pumpAndSettle();
+    await action(tester, '잘라내기');
     await tester.tap(find.text('empty'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('여기에 붙여넣기'));
@@ -715,6 +714,107 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'long press selects, multi download explains its limit and back clears selection',
+    (t) async {
+      await show(t);
+      files.nodes['/home/next.txt'] = SftpFileAttrs(size: 22);
+      await t.tap(find.byTooltip('메뉴'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('새로고침'));
+      await t.pumpAndSettle();
+      await t.longPress(find.text('old.txt'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byTooltip('old.txt 작업'), findsNothing);
+      expect(
+        t.widget<TextButton>(find.widgetWithText(TextButton, '다운로드')).onPressed,
+        isNotNull,
+      );
+      await t.tap(find.text('next.txt'));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<TextButton>(find.widgetWithText(TextButton, '다운로드')).onPressed,
+        isNull,
+      );
+      expect(find.text('이동'), findsOneWidget);
+      expect(find.text('잘라내기'), findsNothing);
+      await t.tap(find.text('다운로드'), warnIfMissed: false);
+      await t.pumpAndSettle();
+      expect(find.textContaining('하나씩 다운로드'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.byTooltip('old.txt 작업'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'pointer long press anchors a file menu to its row',
+    (t) async {
+      await show(t);
+      await t.longPress(find.text('old.txt'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('이름 변경'), findsWidgets);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+  testWidgets(
+    'failed folder deletion reviews the original manifest before retry',
+    (t) async {
+      await show(t);
+      files.nodes.addAll({
+        '/home/logs': SftpFileAttrs(mode: SftpFileMode.value(0x4000)),
+        '/home/logs/access.log': SftpFileAttrs(size: 20),
+        '/home/logs/error.log': SftpFileAttrs(size: 10),
+        '/home/logs/old.log': SftpFileAttrs(size: 10),
+      });
+      files.denied = '/home/logs/error.log';
+      await t.tap(find.byTooltip('메뉴'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('새로고침'));
+      await t.pumpAndSettle();
+      await t.longPress(find.text('logs'));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<TextButton>(find.widgetWithText(TextButton, '다운로드')).onPressed,
+        isNull,
+      );
+      await t.tap(find.text('삭제'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, '영구 삭제'));
+      await t.pumpAndSettle();
+      expect(files.removed, ['/home/logs/access.log']);
+      files.nodes['/home/logs/today.log'] = SftpFileAttrs(size: 10);
+      files.nodes.remove('/home/logs/old.log');
+      files.denied = null;
+      await t.tap(find.byIcon(Icons.error_outline).last);
+      await t.pumpAndSettle();
+      expect(find.textContaining('permission denied'), findsNothing);
+      await t.tap(find.text('다시 시도'));
+      await t.pumpAndSettle();
+      expect(find.text('폴더 내용이 바뀌었습니다'), findsOneWidget);
+      expect(find.text('새 파일'), findsOneWidget);
+      expect(find.text('권한이 없어 1개를 지우지 못했습니다.'), findsOneWidget);
+      expect(find.text('권한 없음'), findsOneWidget);
+      expect(files.removed, ['/home/logs/access.log']);
+      await t.tap(find.text('그만두기'));
+      await t.pumpAndSettle();
+      expect(files.removed, ['/home/logs/access.log']);
+      await t.tap(find.text('자세히'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, '다시 시도'));
+      await t.pumpAndSettle();
+      files.nodes['/home/logs/old.log'] = SftpFileAttrs(size: 10);
+      await t.tap(find.text('남은 1개 다시 삭제'));
+      await t.pumpAndSettle();
+      expect(files.removed, ['/home/logs/access.log', '/home/logs/error.log']);
+      expect(files.nodes, contains('/home/logs/today.log'));
+      expect(files.nodes, contains('/home/logs'));
+    },
+  );
+
   testWidgets('mobile browser opens search in place of the path', (t) async {
     t.view.physicalSize = const Size(390, 740);
     t.view.devicePixelRatio = 1;

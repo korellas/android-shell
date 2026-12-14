@@ -50,7 +50,9 @@ Future<bool> closeTildeSession(
       .where((s) => s['id'] == id)
       .firstOrNull;
   if (session == null) return false;
-  if ((session['open'] == true || session['connecting'] == true) &&
+  if ((session['open'] == true ||
+          session['connected'] == true ||
+          session['connecting'] == true) &&
       !await confirm(
         context,
         contextStrings.endSession,
@@ -138,7 +140,10 @@ class SessionList extends StatelessWidget {
             leading: Icon(
               session['connecting'] == true ? Icons.more_horiz : Icons.circle,
               size: 12,
-              color: session['open'] == true || session['connecting'] == true
+              color:
+                  session['open'] == true ||
+                      session['connected'] == true ||
+                      session['connecting'] == true
                   ? Theme.of(context).colorScheme.primary
                   : Theme.of(context).colorScheme.error,
             ),
@@ -151,6 +156,8 @@ class SessionList extends StatelessWidget {
                       ? context.l10n.connecting
                       : session['open'] == true
                       ? context.l10n.connected
+                      : session['connected'] == true
+                      ? context.l10n.forwardingActive
                       : context.l10n.disconnected2(
                           (session['endedAt'] == null
                                   ? ''
@@ -272,7 +279,7 @@ class _DesktopSessionTabsState extends State<DesktopSessionTabs> {
             ),
           ),
           IconButton(
-            tooltip: context.l10n.newTab,
+            tooltip: context.l10n.newSameHostTerminal,
             onPressed: widget.onNew,
             constraints: const BoxConstraints.tightFor(
               width: 40,
@@ -295,7 +302,11 @@ class _DesktopSessionTabsState extends State<DesktopSessionTabs> {
     final open = session['open'] == true;
     final status = connecting
         ? context.l10n.connecting
-        : (open ? context.l10n.connected : context.l10n.disconnected);
+        : open
+        ? context.l10n.connected
+        : session['connected'] == true
+        ? context.l10n.forwardingActive
+        : context.l10n.disconnected;
     final colors = Theme.of(context).colorScheme;
     return Semantics(
       key: ValueKey('session-tab-$id'),
@@ -335,7 +346,9 @@ class _DesktopSessionTabsState extends State<DesktopSessionTabs> {
                     child: Icon(
                       connecting ? Icons.more_horiz : Icons.circle,
                       size: 8,
-                      color: open || connecting ? colors.primary : colors.error,
+                      color: open || connecting || session['connected'] == true
+                          ? colors.primary
+                          : colors.error,
                     ),
                   ),
                   const SizedBox(width: 8),

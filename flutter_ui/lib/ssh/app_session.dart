@@ -56,6 +56,30 @@ class AppSshSession implements AppTerminalSession {
     ];
     terminal = Terminal(
       maxLines: (host['scrollbackLines'] as int? ?? 1000).clamp(1, 100000),
+      onCurrentDirectoryChange: (value) {
+        final uri = Uri.tryParse(value);
+        final hostname = host['hostname'] as String?;
+        _currentDirectory = null;
+        if (uri == null ||
+            uri.scheme != 'file' ||
+            uri.userInfo.isNotEmpty ||
+            uri.hasPort ||
+            uri.hasQuery ||
+            uri.hasFragment ||
+            uri.host.isEmpty ||
+            uri.host.toLowerCase() != hostname?.toLowerCase() ||
+            !uri.path.startsWith('/')) {
+          return;
+        }
+        try {
+          final path = uri.replace(host: '').toFilePath(windows: false);
+          if (!path.contains('\x00')) _currentDirectory = path;
+        } on UnsupportedError {
+          return;
+        } on FormatException {
+          return;
+        }
+      },
       onClipboardStore: (_, _) {},
       clipboardDecoder: (_, _) => null,
       allowITerm2ClipboardCapture: false,
@@ -78,6 +102,7 @@ class AppSshSession implements AppTerminalSession {
   }
   @override
   final int id;
+  String? _currentDirectory;
   @override
   final Map<String, dynamic> prepared;
   final SshPlatformCall platform;
@@ -156,6 +181,7 @@ class AppSshSession implements AppTerminalSession {
     return {
       'id': id,
       'hostId': host['id'],
+      if (_currentDirectory != null) 'currentDirectory': _currentDirectory,
       'nickname': host['nickname'],
       'protocol': 'ssh',
       'uri': Uri(
@@ -590,6 +616,7 @@ class AppSshSession implements AppTerminalSession {
       terminal,
       profile['delKey'] as String?,
     );
+    _currentDirectory = null;
     _disconnecting = null;
     final generation = ++_generation;
     _trustedHostKeys.clear();
@@ -1064,6 +1091,7 @@ class AppSshSession implements AppTerminalSession {
     await disconnect();
     if (_disposed) return;
     _disconnecting = null;
+    _currentDirectory = null;
     terminal.reset();
     _banners.clear();
     for (final modifier in _modifiers.keys) {
@@ -1073,42 +1101,7 @@ class AppSshSession implements AppTerminalSession {
     await connect();
   }
 
-  // Same bounded URL syntax as TerminalLine.URL_REGEX and trimDetectedUrl.
-  static final _urls = RegExp(
-    r'(?:https?://|ftp://)[^\s<>"{}|\\^`\[\]]+'
-    r'|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+'
-    r'(?:com|org|net|edu|gov|io|dev|co|uk|de|fr|jp|ru|br|au|us|info|biz|me|tv)'
-    r'(?![a-zA-Z0-9-]|\.[a-zA-Z0-9])(?::\d{1,5})?'
-    r'(?:/[^\s<>"{}|\\^`\[\]]*)?'
-    r'|(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}(?:/[^\s<>"{}|\\^`\[\]]*)?',
-  );
-  List<String> scanUrls() {
-    final buffer = terminal.buffer;
-    final text = buffer.getText(
-      BufferRangeLine(
-        CellOffset(0, buffer.scrollBack),
-        CellOffset(terminal.viewWidth, buffer.height - 1),
-      ),
-    );
-    return _urls
-        .allMatches(text)
-        .map((match) {
-          var url = match.group(0)!;
-          while (url.isNotEmpty) {
-            final last = url[url.length - 1];
-            final unbalanced =
-                (last == ')' &&
-                    '('.allMatches(url).length < ')'.allMatches(url).length) ||
-                (last == ']' &&
-                    '['.allMatches(url).length < ']'.allMatches(url).length);
-            if (!'.,;:!'.contains(last) && !unbalanced) break;
-            url = url.substring(0, url.length - 1);
-          }
-          return url;
-        })
-        .toSet()
-        .toList();
-  }
+  List<String> scanUrls() => TerminalSessionOperations.scanUrls(terminal);
 
   @override
   Future<Object?> invoke(String method, Map<String, dynamic> args) async {

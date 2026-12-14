@@ -1958,7 +1958,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String utf8LineBytes(String arg0, String arg1, String arg2) {
-    return ' · UTF-8$arg0 · Líneas: $arg1 · $arg2 B';
+    return 'UTF-8$arg0 · Líneas: $arg1 · $arg2 B';
   }
 
   @override
@@ -3171,4 +3171,76 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get openInBrowser => 'Abrir en el navegador';
+
+  @override
+  String get unsavedChanges => 'Cambios sin guardar';
+
+  @override
+  String get newSameHostTerminal => 'Nueva terminal en este servidor';
+
+  @override
+  String get findOutput => 'Buscar en la salida';
+
+  @override
+  String get previousMatch => 'Coincidencia anterior';
+
+  @override
+  String get nextMatch => 'Coincidencia siguiente';
+
+  @override
+  String get keyLeft => 'Izquierda';
+
+  @override
+  String get keyRight => 'Derecha';
+
+  @override
+  String get forwardingActive => 'Reenvío activo';
+
+  @override
+  String get needsSavedSsh =>
+      'Guarda un servidor SSH para transferir archivos.';
+
+  @override
+  String get downloadSingleOnly =>
+      'Este dispositivo permite descargar un archivo a la vez.';
+
+  @override
+  String fileDeleteSkipped(String arg0, String arg1) {
+    return 'Eliminados $arg0 · Conservados $arg1';
+  }
+
+  @override
+  String get deleteInterrupted => 'Eliminación interrumpida';
+
+  @override
+  String get deleteFolderChanged => 'El contenido de la carpeta ha cambiado';
+
+  @override
+  String get deletePermissionSummary =>
+      'No se pudo eliminar un elemento por falta de permisos.';
+
+  @override
+  String get deleteDone => 'Eliminado';
+
+  @override
+  String get deletePermission => 'Sin permiso';
+
+  @override
+  String get deletePending => 'Pendiente';
+
+  @override
+  String get deleteChanged => 'Modificado';
+
+  @override
+  String deleteRemaining(String arg0) {
+    return 'Volver a eliminar ($arg0)';
+  }
+
+  @override
+  String get stopDeleting => 'Detener';
+
+  @override
+  String copyNeedsSpace(String arg0, String arg1) {
+    return 'Espacio temporal insuficiente. Se necesitan $arg0 y hay $arg1.';
+  }
 }

@@ -319,7 +319,7 @@ void main() {
   );
 
   testWidgets(
-    'desktop new tab waits for explicit terminal choice before connecting',
+    'desktop plus opens another SSH session and keeps the original',
     (tester) async {
       tester.view.physicalSize = const Size(920, 700);
       tester.view.devicePixelRatio = 1;
@@ -339,11 +339,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('새 탭 (Ctrl Shift T)'));
-      await tester.pumpAndSettle();
       expect(engine.list('sessions'), hasLength(1));
       expect(transports, hasLength(1));
-      await tester.tap(find.text('새 터미널'));
+      await tester.tap(find.byTooltip('같은 서버에 새 터미널'));
       await tester.pumpAndSettle();
       expect(engine.list('sessions'), hasLength(2));
       expect(transports, hasLength(2));

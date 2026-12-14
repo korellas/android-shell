@@ -50,6 +50,47 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'output search finds wide text across a soft wrap without sending input or resizing',
+    (t) async {
+      await mount(t);
+      final size = (terminal.viewWidth, terminal.viewHeight);
+      final pane = t.state<TerminalPaneState>(find.byType(TerminalPane));
+      final before = t.getSize(find.byType(TerminalView));
+      terminal.write('x' * (terminal.viewWidth - 2));
+      terminal.write('한글\r\n한글\r\n');
+      terminal.write('more output\r\n' * 100);
+      await t.pumpAndSettle();
+      final view = t.state<TerminalViewState>(find.byType(TerminalView));
+      final position = view.scrollableState!.position;
+      final original = position.maxScrollExtent / 2;
+      position.jumpTo(original);
+      await t.pump();
+      pane.openSearch();
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), '한글');
+      await t.pump(const Duration(milliseconds: 180));
+      expect(find.text('1/2'), findsOneWidget);
+      expect(position.pixels, lessThan(original));
+      expect(controller.highlights, hasLength(1));
+      final range = controller.searchHighlights.first.rangeFor(
+        terminal.buffer,
+      )!;
+      expect(range.begin.y, lessThan(range.end.y));
+      await t.tap(find.byTooltip('다음 검색 결과'));
+      await t.pump();
+      expect(find.text('2/2'), findsOneWidget);
+      expect(t.getSize(find.byType(TerminalView)), before);
+      expect((terminal.viewWidth, terminal.viewHeight), size);
+      await t.tap(find.byTooltip('닫기'));
+      await t.pumpAndSettle();
+      expect(controller.searchHighlights, isEmpty);
+      expect(position.pixels, closeTo(original, 0.01));
+      expect(controller.highlights, isEmpty);
+      expect(output, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('long press pastes clipboard text into the terminal', (
     tester,
   ) async {

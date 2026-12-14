@@ -13,10 +13,12 @@ import 'package:android_shell_ui/l10n/strings.dart';
 class WorkspaceEngine extends BrowserEngine {
   WorkspaceEngine(super.files);
   int connections = 0;
+  EngineRecord? lastConnect;
   @override
   Future<dynamic> invoke(String method, [EngineRecord args = const {}]) async {
     if (method == 'connect') {
       connections++;
+      lastConnect = args;
       return true;
     }
     return super.invoke(method, args);
@@ -137,16 +139,48 @@ void main() {
     variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
   testWidgets(
-    'new desktop tab opens host actions without connecting',
+    'terminal receives Ctrl+B and Ctrl+K while search stays local',
+    (t) async {
+      await open(t);
+      await t.tap(find.byKey(const ValueKey('workspace-tab-session-101')));
+      await t.pumpAndSettle();
+      final session = engine.terminalSession(101)!;
+      final sent = <String>[];
+      session.terminal.onOutput = sent.add;
+      session.input.requestKeyboard();
+      await t.pumpAndSettle();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pumpAndSettle();
+      expect(sent.join(), '\x02\x0b');
+      expect(find.byKey(const ValueKey('workspace-sidebar')), findsOneWidget);
+      expect(find.text('출력에서 찾기'), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.text('출력에서 찾기'), findsNothing);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'terminal plus requests a second connection on the same host',
     (tester) async {
       await open(tester);
       await tester.tap(find.byKey(const ValueKey('workspace-tab-session-101')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('새 탭 (Ctrl Shift T)'));
+      await tester.tap(find.byTooltip('같은 서버에 새 터미널'));
       await tester.pumpAndSettle();
-      expect(engine.connections, 0);
-      expect(find.text('새 터미널'), findsOneWidget);
-      expect(find.text('파일 전송'), findsOneWidget);
+      expect(engine.connections, 1);
+      expect(engine.lastConnect, {'id': 7, 'newSession': true});
+      expect(
+        calls.where((call) => call.method == 'session.disconnect'),
+        isEmpty,
+      );
       expect(engine.list('sessions'), hasLength(2));
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),

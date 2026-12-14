@@ -210,21 +210,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.state<ConsolePageState>(find.byType(ConsolePage)).id, 101);
   });
+  testWidgets('forwarding without a shell still needs confirmation to close', (
+    t,
+  ) async {
+    engine.state['sessions'][1]['open'] = false;
+    engine.state['sessions'][1]['connected'] = true;
+    await open(t, width: 390);
+    await t.tap(find.byTooltip('열린 세션'));
+    await t.pumpAndSettle();
+    expect(find.text('포워딩 중'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('session-close-102')));
+    await t.pumpAndSettle();
+    expect(find.text('세션 종료'), findsOneWidget);
+    await t.tap(find.text('취소'));
+    await t.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'session.disconnect'), isEmpty);
+  });
+
   testWidgets(
-    'new tab follows the last tab and returns to host choices without SSH',
-    (tester) async {
-      await open(tester, width: 1100);
-      final lastTab = tester.getRect(
-        find.byKey(const ValueKey('session-tab-102')),
-      );
-      final newTab = tester.getRect(find.byTooltip('새 탭'));
-      expect(newTab.left, closeTo(lastTab.right, 8));
-      await tester.tap(find.byTooltip('새 탭'));
-      await tester.pumpAndSettle();
+    'quick connection falls back to host choice without reconnecting',
+    (t) async {
+      engine.state['sessions'][0]['hostId'] = -1;
+      await open(t, width: 390);
+      await t.tap(find.byTooltip('같은 서버에 새 터미널'));
+      await t.pumpAndSettle();
       expect(find.byType(ConsolePage), findsNothing);
-      expect(find.text('새 터미널'), findsOneWidget);
-      expect(calls.where((c) => c.method == 'connect'), isEmpty);
-      expect(engine.list('sessions'), hasLength(2));
+      expect(
+        calls.where(
+          (c) => c.method == 'connect' || c.method == 'session.disconnect',
+        ),
+        isEmpty,
+      );
     },
   );
+
+  testWidgets('new tab follows the last tab and connects the same SSH host', (
+    tester,
+  ) async {
+    await open(tester, width: 1100);
+    final lastTab = tester.getRect(
+      find.byKey(const ValueKey('session-tab-102')),
+    );
+    final newTab = tester.getRect(find.byTooltip('같은 서버에 새 터미널'));
+    expect(newTab.left, closeTo(lastTab.right, 8));
+    await tester.tap(find.byTooltip('같은 서버에 새 터미널'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConsolePage), findsOneWidget);
+    expect(calls.singleWhere((c) => c.method == 'connect').arguments, {
+      'id': 7,
+      'newSession': true,
+    });
+    expect(calls.where((c) => c.method == 'session.disconnect'), isEmpty);
+    expect(engine.list('sessions'), hasLength(2));
+  });
 }

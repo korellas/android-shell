@@ -97,6 +97,8 @@ class FileBrowserListing extends StatefulWidget {
 }
 
 class FileBrowserListingState extends State<FileBrowserListing> {
+  String? _reveal;
+  bool _revealEnd = false;
   final _localSearch = TextEditingController();
   TextEditingController get _search => widget.searchController ?? _localSearch;
   final _localSearchFocus = FocusNode(),
@@ -288,12 +290,13 @@ class FileBrowserListingState extends State<FileBrowserListing> {
                     : old + (key == LogicalKeyboardKey.arrowDown ? 1 : -1))
                 .clamp(0, entries.length - 1);
         _select(entries[index], toggle: false, range: shift);
-        if (_scroll.hasClients) {
-          _scroll.animateTo(
-            (index * 64.0).clamp(0, _scroll.position.maxScrollExtent),
-            duration: const Duration(milliseconds: 100),
-            curve: Curves.easeOut,
-          );
+        _reveal = entries[index].filename;
+        _revealEnd =
+            key == LogicalKeyboardKey.arrowDown ||
+            key == LogicalKeyboardKey.end;
+        if (_scroll.hasClients &&
+            (key == LogicalKeyboardKey.home || key == LogicalKeyboardKey.end)) {
+          _scroll.jumpTo(_revealEnd ? _scroll.position.maxScrollExtent : 0);
         }
       }
     } else {
@@ -408,9 +411,15 @@ class FileBrowserListingState extends State<FileBrowserListing> {
         _notify();
       });
     }
+    final count = _selected.length;
     _selected.removeWhere(
       (name) => !widget.entries.any((entry) => entry.filename == name),
     );
+    if (oldWidget.path == widget.path && count != _selected.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _notify();
+      });
+    }
   }
 
   @override
@@ -424,8 +433,12 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     super.dispose();
   }
 
+  (List<SftpName>, String, FileSort, bool, bool)? _visibleInputs;
+  List<SftpName> _sorted = const [];
   List<SftpName> get _visible {
     final query = _search.text.toLowerCase();
+    final inputs = (widget.entries, query, _sort, _descending, _showHidden);
+    if (_visibleInputs == inputs) return _sorted;
     final entries = widget.entries
         .where(
           (entry) =>
@@ -453,7 +466,8 @@ class FileBrowserListingState extends State<FileBrowserListing> {
       if (order == 0) order = a.filename.compareTo(b.filename);
       return _descending ? -order : order;
     });
-    return entries;
+    _visibleInputs = inputs;
+    return _sorted = entries;
   }
 
   String _countLabel(int visible) => context.l10n.items3(
@@ -599,6 +613,9 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     ],
   );
 
+  List<SftpName> _targets(SftpName entry) =>
+      _selected.contains(entry.filename) ? _selection : [entry];
+
   List<PopupMenuEntry<FileAction>> _actions(SftpName entry) => [
     PopupMenuItem(
       value: FileAction.open,
@@ -613,7 +630,10 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     ),
     PopupMenuItem(
       value: FileAction.download,
-      enabled: widget.onDownload != null,
+      enabled:
+          widget.onDownload != null &&
+          (FileDragScope.of(context)?.chooseDirectory != null ||
+              (_targets(entry).length == 1 && !entry.attr.isDirectory)),
       child: TildeMenuLabel(context.l10n.download, Icons.download_outlined),
     ),
     const PopupMenuDivider(),
@@ -629,7 +649,7 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     if (widget.onCut != null)
       PopupMenuItem(
         value: FileAction.cut,
-        enabled: !_selection.any(_locked),
+        enabled: !_targets(entry).any(_locked),
         child: TildeMenuLabel(
           context.l10n.cut,
           Icons.content_cut_outlined,
@@ -660,7 +680,7 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     if (widget.onMove != null)
       PopupMenuItem(
         value: FileAction.move,
-        enabled: !_selection.any(_locked),
+        enabled: !_targets(entry).any(_locked),
         child: TildeMenuLabel(
           context.l10n.move3,
           Icons.drive_file_move_outlined,
@@ -679,7 +699,7 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     if (tildePointer(context) && widget.onPermissions != null)
       PopupMenuItem(
         value: FileAction.permissions,
-        enabled: !_selection.any(_locked),
+        enabled: !_targets(entry).any(_locked),
         child: TildeMenuLabel(
           context.l10n.changePermissions3,
           Icons.security_outlined,
@@ -690,7 +710,7 @@ class FileBrowserListingState extends State<FileBrowserListing> {
       value: FileAction.delete,
       enabled:
           (widget.onDelete != null || widget.onDeleteMany != null) &&
-          !_selection.any(_locked) &&
+          !_targets(entry).any(_locked) &&
           !_locked(entry),
       child: TildeMenuLabel(
         context.l10n.delete,
@@ -707,32 +727,28 @@ class FileBrowserListingState extends State<FileBrowserListing> {
         widget.onOpen?.call(entry);
       case FileAction.download:
         widget.onDownloadMany != null
-            ? widget.onDownloadMany!(
-                _selected.contains(entry.filename) ? _selection : [entry],
-              )
+            ? widget.onDownloadMany!(_targets(entry))
             : widget.onDownload?.call(entry);
       case FileAction.rename:
         _beginRename(entry);
       case FileAction.delete:
         widget.onDeleteMany != null
-            ? widget.onDeleteMany!(
-                _selected.contains(entry.filename) ? _selection : [entry],
-              )
+            ? widget.onDeleteMany!(_targets(entry))
             : widget.onDelete?.call(entry);
       case FileAction.copy:
-        widget.onCopy?.call(_selection);
+        widget.onCopy?.call(_targets(entry));
       case FileAction.cut:
-        widget.onCut?.call(_selection);
+        widget.onCut?.call(_targets(entry));
       case FileAction.paste:
         widget.onPaste?.call();
       case FileAction.move:
-        widget.onMove?.call(_selection);
+        widget.onMove?.call(_targets(entry));
       case FileAction.permissions:
-        widget.onPermissions?.call(_selection);
+        widget.onPermissions?.call(_targets(entry));
       case FileAction.path:
         Clipboard.setData(
           ClipboardData(
-            text: (_selected.contains(entry.filename) ? _selection : [entry])
+            text: (_targets(entry))
                 .map((entry) => remoteChild(widget.path, entry.filename))
                 .join('\n'),
           ),
@@ -841,7 +857,7 @@ class FileBrowserListingState extends State<FileBrowserListing> {
     Offset position,
   ) async {
     final contextStrings = context.l10n;
-    if (!_selected.contains(entry.filename)) {
+    if (tildePointer(context) && !_selected.contains(entry.filename)) {
       _select(entry, toggle: false, range: false);
     }
     final action = await TildeItemMenu.show<FileAction>(
@@ -1164,223 +1180,275 @@ class FileBrowserListingState extends State<FileBrowserListing> {
                               itemCount: entries.length,
                               itemBuilder: (context, index) {
                                 final entry = entries[index];
-                                final tile = ListTile(
-                                  minTileHeight: desktop ? 36 : 56,
-                                  minVerticalPadding: desktop ? 0 : 4,
-                                  contentPadding: EdgeInsets.symmetric(
-                                    horizontal: horizontalPadding,
-                                  ),
-                                  minLeadingWidth: leadingExtent,
-                                  horizontalTitleGap: 12,
-                                  dense: desktop,
-                                  selected: _selected.contains(entry.filename),
-                                  selectedTileColor: Theme.of(context)
-                                      .colorScheme
-                                      .primaryContainer
-                                      .withValues(alpha: .4),
-                                  leading: SizedBox(
-                                    width: leadingExtent,
-                                    child: _selected.isNotEmpty && !desktop
-                                        ? Checkbox(
-                                            value: _selected.contains(
-                                              entry.filename,
-                                            ),
-                                            onChanged: (_) => _select(
-                                              entry,
-                                              toggle: true,
-                                              range: false,
-                                            ),
-                                          )
-                                        : Icon(
-                                            entry.attr.isDirectory
-                                                ? Icons.folder
-                                                : entry.attr.isSymbolicLink
-                                                ? Icons.link
-                                                : Icons
-                                                      .insert_drive_file_outlined,
-                                            size: desktop ? 22 : 24,
-                                            color: entry.attr.isDirectory
-                                                ? Theme.of(
-                                                            context,
-                                                          ).brightness ==
-                                                          Brightness.dark
-                                                      ? Colors.amber.shade400
-                                                      : Colors.amber.shade800
-                                                : Theme.of(context)
-                                                      .colorScheme
-                                                      .onSurfaceVariant,
-                                          ),
-                                  ),
-                                  title: GestureDetector(
-                                    onDoubleTap:
-                                        desktop && _editing != entry.filename
-                                        ? () => widget.onOpen?.call(entry)
-                                        : null,
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: _editing == entry.filename
-                                              ? CallbackShortcuts(
-                                                  bindings: {
-                                                    const SingleActivator(
-                                                      LogicalKeyboardKey.escape,
-                                                    ): () {
-                                                      setState(
-                                                        () => _editing = null,
-                                                      );
-                                                      _listFocus.requestFocus();
-                                                    },
-                                                  },
-                                                  child: TextFormField(
-                                                    controller: _renameText,
-                                                    focusNode: _renameFocus,
-                                                    autofocus: true,
-                                                    onFieldSubmitted: (_) =>
-                                                        _commitRename(entry),
-                                                    decoration: InputDecoration(
-                                                      errorText: _renameError,
-                                                      isDense: true,
-                                                      suffixIcon: IconButton(
-                                                        tooltip: context
-                                                            .l10n
-                                                            .applyNewName,
-                                                        onPressed: () =>
+                                final tile = Builder(
+                                  builder: (rowContext) {
+                                    if (_reveal == entry.filename) {
+                                      _reveal = null;
+                                      WidgetsBinding.instance.addPostFrameCallback((
+                                        _,
+                                      ) {
+                                        if (rowContext.mounted &&
+                                            _focused == entry.filename) {
+                                          Scrollable.ensureVisible(
+                                            rowContext,
+                                            alignmentPolicy: _revealEnd
+                                                ? ScrollPositionAlignmentPolicy
+                                                      .keepVisibleAtEnd
+                                                : ScrollPositionAlignmentPolicy
+                                                      .keepVisibleAtStart,
+                                          );
+                                        }
+                                      });
+                                    }
+                                    return ListTile(
+                                      minTileHeight: desktop ? 36 : 56,
+                                      minVerticalPadding: desktop ? 0 : 4,
+                                      contentPadding: EdgeInsets.symmetric(
+                                        horizontal: horizontalPadding,
+                                      ),
+                                      minLeadingWidth: leadingExtent,
+                                      horizontalTitleGap: 12,
+                                      dense: desktop,
+                                      selected:
+                                          desktop &&
+                                          _selected.contains(entry.filename),
+                                      selectedTileColor: Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer
+                                          .withValues(alpha: .4),
+                                      leading: SizedBox(
+                                        width: leadingExtent,
+                                        child: _selected.isNotEmpty && !desktop
+                                            ? Checkbox(
+                                                value: _selected.contains(
+                                                  entry.filename,
+                                                ),
+                                                onChanged: (_) => _select(
+                                                  entry,
+                                                  toggle: true,
+                                                  range: false,
+                                                ),
+                                              )
+                                            : Icon(
+                                                entry.attr.isDirectory
+                                                    ? Icons.folder
+                                                    : entry.attr.isSymbolicLink
+                                                    ? Icons.link
+                                                    : Icons
+                                                          .insert_drive_file_outlined,
+                                                size: desktop ? 22 : 24,
+                                                color: entry.attr.isDirectory
+                                                    ? Theme.of(
+                                                                context,
+                                                              ).brightness ==
+                                                              Brightness.dark
+                                                          ? Colors
+                                                                .amber
+                                                                .shade400
+                                                          : Colors
+                                                                .amber
+                                                                .shade800
+                                                    : Theme.of(context)
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
+                                              ),
+                                      ),
+                                      title: GestureDetector(
+                                        onDoubleTap:
+                                            desktop &&
+                                                _editing != entry.filename
+                                            ? () => widget.onOpen?.call(entry)
+                                            : null,
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: _editing == entry.filename
+                                                  ? CallbackShortcuts(
+                                                      bindings: {
+                                                        const SingleActivator(
+                                                          LogicalKeyboardKey
+                                                              .escape,
+                                                        ): () {
+                                                          setState(
+                                                            () =>
+                                                                _editing = null,
+                                                          );
+                                                          _listFocus
+                                                              .requestFocus();
+                                                        },
+                                                      },
+                                                      child: TextFormField(
+                                                        controller: _renameText,
+                                                        focusNode: _renameFocus,
+                                                        autofocus: true,
+                                                        onFieldSubmitted: (_) =>
                                                             _commitRename(
                                                               entry,
                                                             ),
-                                                        icon: const Icon(
-                                                          Icons.check,
+                                                        decoration: InputDecoration(
+                                                          errorText:
+                                                              _renameError,
+                                                          isDense: true,
+                                                          suffixIcon: IconButton(
+                                                            tooltip: context
+                                                                .l10n
+                                                                .applyNewName,
+                                                            onPressed: () =>
+                                                                _commitRename(
+                                                                  entry,
+                                                                ),
+                                                            icon: const Icon(
+                                                              Icons.check,
+                                                            ),
+                                                          ),
                                                         ),
+                                                      ),
+                                                    )
+                                                  : Text(
+                                                      entry.filename,
+                                                      maxLines: desktop ? 1 : 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                            ),
+                                            if (details) _metadata(entry),
+                                          ],
+                                        ),
+                                      ),
+                                      subtitle:
+                                          desktop ||
+                                              details ||
+                                              entry.attr.isDirectory ||
+                                              entry.attr.size == null
+                                          ? null
+                                          : Text(formatBytes(entry.attr.size!)),
+                                      onTap: () {
+                                        if (desktop) {
+                                          if (!(_pointerExtended[entry
+                                                  .filename] ??
+                                              false)) {
+                                            _select(
+                                              entry,
+                                              toggle: false,
+                                              range: false,
+                                            );
+                                          }
+                                        } else if (_selected.isNotEmpty) {
+                                          _select(
+                                            entry,
+                                            toggle: true,
+                                            range: false,
+                                          );
+                                        } else {
+                                          widget.onOpen?.call(entry);
+                                        }
+                                      },
+                                      onLongPress: () {
+                                        if (!desktop) {
+                                          _select(
+                                            entry,
+                                            toggle: true,
+                                            range: false,
+                                          );
+                                          return;
+                                        }
+                                        if (!_selected.contains(
+                                          entry.filename,
+                                        )) {
+                                          _select(
+                                            entry,
+                                            toggle: false,
+                                            range: false,
+                                          );
+                                        }
+                                        final box =
+                                            rowContext.findRenderObject()!
+                                                as RenderBox;
+                                        _menu(
+                                          context,
+                                          entry,
+                                          box.localToGlobal(
+                                            Offset(
+                                              box.size.width / 2,
+                                              box.size.height / 2,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      trailing: !desktop && _selected.isNotEmpty
+                                          ? null
+                                          : Visibility(
+                                              visible:
+                                                  !desktop ||
+                                                  _hover == entry.filename,
+                                              maintainSize: true,
+                                              maintainState: true,
+                                              maintainAnimation: true,
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  SizedBox(
+                                                    width: actionExtent,
+                                                    child:
+                                                        entry.attr.isDirectory
+                                                        ? const Icon(
+                                                            Icons.chevron_right,
+                                                          )
+                                                        : IconButton(
+                                                            tooltip: context
+                                                                .l10n
+                                                                .download,
+                                                            onPressed:
+                                                                widget.onDownload ==
+                                                                    null
+                                                                ? null
+                                                                : () =>
+                                                                      widget
+                                                                          .onDownload!(
+                                                                        entry,
+                                                                      ),
+                                                            icon: const Icon(
+                                                              Icons
+                                                                  .download_outlined,
+                                                            ),
+                                                          ),
+                                                  ),
+                                                  SizedBox(
+                                                    width: actionExtent,
+                                                    child: Builder(
+                                                      builder: (buttonContext) => IconButton(
+                                                        tooltip: context.l10n
+                                                            .actions(
+                                                              (entry.filename)
+                                                                  .toString(),
+                                                            ),
+                                                        icon: const Icon(
+                                                          Icons.more_vert,
+                                                        ),
+                                                        onPressed: () {
+                                                          final box =
+                                                              buttonContext
+                                                                      .findRenderObject()!
+                                                                  as RenderBox;
+                                                          _menu(
+                                                            context,
+                                                            entry,
+                                                            box.localToGlobal(
+                                                              Offset(
+                                                                box.size.width,
+                                                                box.size.height,
+                                                              ),
+                                                            ),
+                                                          );
+                                                        },
                                                       ),
                                                     ),
                                                   ),
-                                                )
-                                              : Text(
-                                                  entry.filename,
-                                                  maxLines: desktop ? 1 : 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                        ),
-                                        if (details) _metadata(entry),
-                                      ],
-                                    ),
-                                  ),
-                                  subtitle:
-                                      desktop ||
-                                          details ||
-                                          entry.attr.isDirectory ||
-                                          entry.attr.size == null
-                                      ? null
-                                      : Text(formatBytes(entry.attr.size!)),
-                                  onTap: () {
-                                    if (desktop) {
-                                      if (!(_pointerExtended[entry.filename] ??
-                                          false)) {
-                                        _select(
-                                          entry,
-                                          toggle: false,
-                                          range: false,
-                                        );
-                                      }
-                                    } else if (_selected.isNotEmpty) {
-                                      _select(
-                                        entry,
-                                        toggle: true,
-                                        range: false,
-                                      );
-                                    } else {
-                                      widget.onOpen?.call(entry);
-                                    }
-                                  },
-                                  onLongPress: () {
-                                    if (!desktop) {
-                                      _select(
-                                        entry,
-                                        toggle: true,
-                                        range: false,
-                                      );
-                                      return;
-                                    }
-                                    if (!_selected.contains(entry.filename)) {
-                                      _select(
-                                        entry,
-                                        toggle: false,
-                                        range: false,
-                                      );
-                                    }
-                                    final box =
-                                        context.findRenderObject()!
-                                            as RenderBox;
-                                    _menu(
-                                      context,
-                                      entry,
-                                      box.localToGlobal(
-                                        Offset(
-                                          box.size.width / 2,
-                                          box.size.height / 2,
-                                        ),
-                                      ),
+                                                ],
+                                              ),
+                                            ),
                                     );
                                   },
-                                  trailing: Visibility(
-                                    visible:
-                                        !desktop || _hover == entry.filename,
-                                    maintainSize: true,
-                                    maintainState: true,
-                                    maintainAnimation: true,
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        SizedBox(
-                                          width: actionExtent,
-                                          child: entry.attr.isDirectory
-                                              ? const Icon(Icons.chevron_right)
-                                              : IconButton(
-                                                  tooltip:
-                                                      context.l10n.download,
-                                                  onPressed:
-                                                      widget.onDownload == null
-                                                      ? null
-                                                      : () =>
-                                                            widget.onDownload!(
-                                                              entry,
-                                                            ),
-                                                  icon: const Icon(
-                                                    Icons.download_outlined,
-                                                  ),
-                                                ),
-                                        ),
-                                        SizedBox(
-                                          width: actionExtent,
-                                          child: Builder(
-                                            builder: (buttonContext) => IconButton(
-                                              tooltip: context.l10n.actions(
-                                                (entry.filename).toString(),
-                                              ),
-                                              icon: const Icon(Icons.more_vert),
-                                              onPressed: () {
-                                                final box =
-                                                    buttonContext
-                                                            .findRenderObject()!
-                                                        as RenderBox;
-                                                _menu(
-                                                  context,
-                                                  entry,
-                                                  box.localToGlobal(
-                                                    Offset(
-                                                      box.size.width,
-                                                      box.size.height,
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
                                 );
                                 final contextual = MouseRegion(
                                   onEnter: (_) =>

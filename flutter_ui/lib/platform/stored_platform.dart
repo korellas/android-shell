@@ -916,6 +916,8 @@ class StoredPlatform {
               ? 'D2Coding'
               : 'JetBrainsMono',
         };
+      case 'file.tempAvailableBytes':
+        return native(method, {});
       case 'file.pickUpload':
       case 'file.prepareDownload':
       case 'file.finishTransfer':

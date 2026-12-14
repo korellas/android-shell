@@ -46,6 +46,8 @@ private suspend fun AndroidShellEngine.awaitPickerUnlock() {
 }
 
 internal suspend fun AndroidShellEngine.fileTransferOperation(method: String, args: Wire): Any? = when (method) {
+    "file.tempAvailableBytes" -> withContext(activity.dispatchers.io) { activity.cacheDir.usableSpace }
+
     "file.pickUpload" -> {
         val uri = withContext(activity.dispatchers.main) { activity.pickDocument(arrayOf("*/*")) }
         awaitPickerUnlock()

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import 'dart:io';
+import 'dart:ffi';
+import 'dart:isolate';
+import 'package:ffi/ffi.dart';
 import 'package:android_shell_ui/engine.dart';
 import 'package:android_shell_ui/main.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +16,34 @@ import 'windows_file_drag.dart';
 import 'windows_aes_gcm.dart';
 import 'package:android_shell_ui/ssh/ssh_session.dart';
 import 'package:android_shell_ui/l10n/strings.dart';
+
+int? _tempAvailableBytes() {
+  final getFreeSpace = DynamicLibrary.open('kernel32.dll')
+      .lookupFunction<
+        Int32 Function(
+          Pointer<Utf16>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+        ),
+        int Function(
+          Pointer<Utf16>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+        )
+      >('GetDiskFreeSpaceExW');
+  final dir = Directory.systemTemp.path.toNativeUtf16(allocator: calloc);
+  final available = calloc<Uint64>();
+  try {
+    return getFreeSpace(dir, available, nullptr, nullptr) != 0
+        ? available.value
+        : null;
+  } finally {
+    calloc.free(dir);
+    calloc.free(available);
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,7 +69,9 @@ Future<void> main() async {
   final platform = WindowsPlatform(
     file: File('$root/Tilde/state.json'),
     supportsDeviceAuthentication: true,
-    native: (method, args) => channel.invokeMethod<Object?>(method, args),
+    native: (method, args) => method == 'file.tempAvailableBytes'
+        ? Isolate.run(_tempAvailableBytes)
+        : channel.invokeMethod<Object?>(method, args),
     protect: secrets.protect,
     unprotect: secrets.unprotect,
   );

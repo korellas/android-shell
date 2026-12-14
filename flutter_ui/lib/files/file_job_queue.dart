@@ -3,12 +3,14 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'transfer.dart';
+import 'sftp_file_operations.dart';
 
 enum FileJobState { pending, running, succeeded, failed, cancelled }
 
 class FileJob {
   FileJob(this.label, this.target, this.run, this.paths, {this.reveal});
   final Future<void> Function()? reveal;
+  DeletePlan? deletion;
   bool retryable = true;
   final String label, target;
   final Future<void> Function(FileJob) run;

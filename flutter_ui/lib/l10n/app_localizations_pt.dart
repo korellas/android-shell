@@ -1958,7 +1958,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String utf8LineBytes(String arg0, String arg1, String arg2) {
-    return ' · UTF-8$arg0 · Linhas: $arg1 · $arg2 B';
+    return 'UTF-8$arg0 · Linhas: $arg1 · $arg2 B';
   }
 
   @override
@@ -3168,6 +3168,76 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get openInBrowser => 'Abrir no navegador';
+
+  @override
+  String get unsavedChanges => 'Alterações não salvas';
+
+  @override
+  String get newSameHostTerminal => 'Novo terminal neste servidor';
+
+  @override
+  String get findOutput => 'Buscar na saída';
+
+  @override
+  String get previousMatch => 'Resultado anterior';
+
+  @override
+  String get nextMatch => 'Próximo resultado';
+
+  @override
+  String get keyLeft => 'Esquerda';
+
+  @override
+  String get keyRight => 'Direita';
+
+  @override
+  String get forwardingActive => 'Encaminhamento ativo';
+
+  @override
+  String get needsSavedSsh => 'Salve um servidor SSH para transferir arquivos.';
+
+  @override
+  String get downloadSingleOnly =>
+      'Este dispositivo permite baixar um arquivo por vez.';
+
+  @override
+  String fileDeleteSkipped(String arg0, String arg1) {
+    return 'Excluídos $arg0 · Mantidos $arg1';
+  }
+
+  @override
+  String get deleteInterrupted => 'Exclusão interrompida';
+
+  @override
+  String get deleteFolderChanged => 'O conteúdo da pasta mudou';
+
+  @override
+  String get deletePermissionSummary => 'Sem permissão para excluir um item.';
+
+  @override
+  String get deleteDone => 'Excluído';
+
+  @override
+  String get deletePermission => 'Sem permissão';
+
+  @override
+  String get deletePending => 'Pendente';
+
+  @override
+  String get deleteChanged => 'Alterado';
+
+  @override
+  String deleteRemaining(String arg0) {
+    return 'Tentar excluir novamente ($arg0)';
+  }
+
+  @override
+  String get stopDeleting => 'Parar';
+
+  @override
+  String copyNeedsSpace(String arg0, String arg1) {
+    return 'Espaço temporário insuficiente. Necessário $arg0, disponível $arg1.';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).

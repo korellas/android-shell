@@ -110,6 +110,10 @@ private final class IosPlatform: NSObject, UIDocumentPickerDelegate {
             UIApplication.shared.open(url, options: [:]) { opened in
                 result(opened ? nil : FlutterError(code: "open_url", message: NSLocalizedString("could_not_open_link", comment: "Tilde platform error"), details: nil))
             }
+        case "file.tempAvailableBytes":
+            background(result) {
+                try FileManager.default.attributesOfFileSystem(forPath: NSTemporaryDirectory())[.systemFreeSize]
+            }
         case "openFile":
             present(UIDocumentPickerViewController(documentTypes: ["public.data"], in: .import), result: result)
         case "saveFile":

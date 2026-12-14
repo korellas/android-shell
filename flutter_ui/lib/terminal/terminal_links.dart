@@ -42,12 +42,24 @@ String? terminalWebLinkAt(Terminal terminal, CellOffset cell) {
       text.writeCharCode(code == 0 ? 32 : code);
     }
   }
-  for (final match in RegExp(
-    r'''(https?://)[^\s<>"']+|'''
-    r'(?<![\w@/.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+'
-    r'''[a-z]{2,}(?![\w-])(?::[0-9]+)?(?:[/?#][^\s<>"']*)?''',
-    caseSensitive: false,
-  ).allMatches(text.toString())) {
+  for (final (start, url) in terminalLinks(text.toString())) {
+    if (offset >= start && offset < start + url.length) {
+      return webUrl(url.contains('://') ? url : 'https://$url');
+    }
+  }
+  return null;
+}
+
+final _links = RegExp(
+  r'''(?:https?://|ftp://)[^\s<>"']+|'''
+  r'(?<![\w@/.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+'
+  r'''[a-z]{2,}(?![\w-])(?::[0-9]+)?(?:[/?#][^\s<>"']*)?'''
+  r'|(?<![\w@/.-])(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}(?:/[^\s<>]*)?',
+  caseSensitive: false,
+);
+
+Iterable<(int, String)> terminalLinks(String text) sync* {
+  for (final match in _links.allMatches(text)) {
     var url = match.group(0)!;
     // Sentence punctuation and unmatched closing brackets are not part of a URL.
     while (url.isNotEmpty) {
@@ -61,9 +73,6 @@ String? terminalWebLinkAt(Terminal terminal, CellOffset cell) {
         break;
       }
     }
-    if (offset >= match.start && offset < match.start + url.length) {
-      return webUrl(match.group(1) == null ? 'https://$url' : url);
-    }
+    if (url.isNotEmpty) yield (match.start, url);
   }
-  return null;
 }
