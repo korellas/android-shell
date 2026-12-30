@@ -309,6 +309,7 @@ class AppSshSession implements AppTerminalSession {
     int generation,
   ) async {
     final target = _map(config['host']);
+    final wrappedKeySelected = config['passkeyKeyOnly'] == true;
     final savedPassword = config['password'] as String?;
     final protectedPasswordId = config['passkeyPasswordId'] as int?;
     var hostVerified = false;
@@ -376,7 +377,7 @@ class AppSshSession implements AppTerminalSession {
         }
         return unlocked;
       }
-      if (!passwordSavedTried) {
+      if (!wrappedKeySelected && !passwordSavedTried) {
         passwordSavedTried = true;
         if (config['legacyPassword'] == true) {
           if (!hostVerified) {
@@ -416,7 +417,7 @@ class AppSshSession implements AppTerminalSession {
               'message': '${key['nickname']}',
             },
             generation,
-            rejectCancels: false,
+            rejectCancels: wrappedKeySelected,
           );
           if (accepted != true) continue;
         }
@@ -457,8 +458,6 @@ class AppSshSession implements AppTerminalSession {
     return SshEndpoint(
       preferredAuthMethods: protectedPasswordId != null
           ? const [SSHAuthMethod.none, SSHAuthMethod.password]
-          : config['passkeyKeyOnly'] == true
-          ? const [SSHAuthMethod.none, SSHAuthMethod.publicKey]
           : null,
       host: target['hostname'] as String,
       port: target['port'] as int? ?? 22,
@@ -546,6 +545,7 @@ class AppSshSession implements AppTerminalSession {
         final answers = <String>[];
         for (final prompt in request.prompts) {
           if (!prompt.echo &&
+              !wrappedKeySelected &&
               !interactiveSavedTried &&
               (savedPassword != null || config['legacyPassword'] == true)) {
             interactiveSavedTried = true;
