@@ -50,6 +50,7 @@ void main() {
   late List<String> calls;
   late List<Map<String, Object?>> savedHosts;
   late Map<String, dynamic> prepared;
+  late String hostKeyStatus;
   Future<Object?> platform(String method, Map<String, Object?> args) async {
     calls.add('$method:${args['final']}');
     switch (method) {
@@ -62,7 +63,7 @@ void main() {
         return Uint8List.fromList(utf8.encode(args['text'] as String));
       case 'ssh.checkHost':
         expect(args['fingerprint'], 'SHA256:${List.filled(43, 'A').join()}');
-        return {'status': 'changed'};
+        return {'status': hostKeyStatus};
       case 'ssh.saveHost':
         throw StateError('changed host keys must never be saved inline');
       case 'ssh.closeCodec':
@@ -106,6 +107,7 @@ void main() {
     transports = [];
     calls = [];
     savedHosts = [];
+    hostKeyStatus = 'changed';
     prepared = {
       'host': {
         'id': 3,
@@ -496,6 +498,79 @@ void main() {
     expect(session.connected, true);
     expect(calls.any((call) => call.startsWith('ssh.keyMaterial')), false);
   });
+
+  group('selected passkey-protected SSH key', () {
+    setUp(() {
+      hostKeyStatus = 'match';
+      prepared['host']['pubkeyId'] = 4;
+      prepared['keys'] = [
+        {'id': 4, 'passkeyWrapped': true},
+      ];
+      prepared['passkeyKeyOnly'] = true;
+      prepared['passkeyOnly'] = true;
+    });
+
+    for (final interactive in [false, true]) {
+      test('prompts for manual input (interactive: $interactive)', () async {
+        if (interactive) {
+          prepared['password'] = 'old-secret';
+        } else {
+          prepared['legacyPassword'] = true;
+        }
+        Object? answer;
+        session = create(
+          connect: (transport) async {
+            final endpoint = transport.endpoints.single;
+            await endpoint.verifyHostKey(
+              'ssh-ed25519',
+              Uint8List.fromList(
+                utf8.encode('SHA256:${List.filled(43, 'A').join()}'),
+              ),
+            );
+            answer = interactive
+                ? await endpoint.onInteractive!(
+                    SSHUserInfoRequest('', '', [
+                      SSHUserInfoPrompt('Password:', false),
+                    ]),
+                  )
+                : await endpoint.onPassword!();
+          },
+        );
+        final connecting = session.connect();
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          transports.single.endpoints.single.preferredAuthMethods,
+          isNull,
+          reason: 'Allow the normal SSH methods offered by the server',
+        );
+        final prompt = session.prompts.single;
+        expect(prompt['password'], isTrue);
+        expect(prompt['canSavePassword'], isFalse);
+        session.respond(prompt['token'] as String, 'typed');
+        await connecting;
+        expect(answer, interactive ? ['typed'] : 'typed');
+        expect(calls, isNot(contains(startsWith('ssh.legacyPassword'))));
+        expect(savedHosts, isEmpty);
+      });
+    }
+
+    test('declining the selected key stops authentication', () async {
+      prepared['keys'].single['confirmation'] = true;
+      session = create(
+        connect: (transport) async {
+          await transport.endpoints.single.loadIdentities!();
+        },
+      );
+      final connecting = session.connect();
+      await Future<void>.delayed(Duration.zero);
+      session.respond(session.prompts.single['token'] as String, false);
+      await connecting;
+      expect(session.record['disconnectReason'], 'USER_REQUESTED');
+      expect(session.connected, isFalse);
+      expect(session.prompts, isEmpty);
+    });
+  });
+
   for (final succeeds in [true, false]) {
     test(
       'typed password is saved only after successful authentication ($succeeds)',
